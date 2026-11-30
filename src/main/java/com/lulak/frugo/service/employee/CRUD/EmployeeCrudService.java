@@ -10,16 +10,15 @@ import com.lulak.frugo.repository.employee.EmployeeRepository;
 import com.lulak.frugo.repository.employee.department.JobPositionRepository;
 import com.lulak.frugo.repository.referenceData.ShiftRepository;
 import com.lulak.frugo.security.PasswordService;
+import com.lulak.frugo.service.employee.CurrentEmployeeService;
 import com.lulak.frugo.service.event.EventLogTrackingService;
 import jakarta.transaction.Transactional;
-import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 
 import java.text.Normalizer;
 import java.time.LocalDate;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Objects;
 import java.util.UUID;
 
 @Service
@@ -37,12 +36,7 @@ public class EmployeeCrudService {
     private final EmployeeLoginRepository employeeLoginRepository;
     private final PasswordService passwordService;
     private final EventLogTrackingService eventLogTrackingService;
-
-    private String removeDiacritics(String value){
-        return Normalizer
-                .normalize(value, Normalizer.Form.NFD)
-                .replaceAll("\\p{M}", "");
-    }
+    private final CurrentEmployeeService currentEmployeeService;
 
     public EmployeeCrudService(
             ShiftRepository shiftRepository,
@@ -50,21 +44,22 @@ public class EmployeeCrudService {
             EmployeeRepository employeeRepository,
             EmployeeLoginRepository employeeLoginRepository,
             PasswordService passwordService,
-            EventLogTrackingService eventLogTrackingService
-    ){
+            EventLogTrackingService eventLogTrackingService,
+            CurrentEmployeeService currentEmployeeService){
         this.shiftRepository = shiftRepository;
         this.jobPositionRepository = jobPositionRepository;
         this.employeeRepository = employeeRepository;
         this.employeeLoginRepository = employeeLoginRepository;
         this.passwordService = passwordService;
         this.eventLogTrackingService = eventLogTrackingService;
+        this.currentEmployeeService = currentEmployeeService;
     }
 
     @Transactional
     public Employee createEmployee(
             EmployeeCreateDto dto
     ){
-        Employee actingEmployee = getCurrentEmployee();
+        Employee actingEmployee = currentEmployeeService.getCurrentEmployee();
 
         Long eventLogId = eventLogTrackingService.startEvent(
                 CREATE_EVENT_CODE,
@@ -77,70 +72,56 @@ public class EmployeeCrudService {
                 )
         );
 
-        Long currentStepId = null;
-
         try{
-            currentStepId = eventLogTrackingService.startStep(
+            Employee employee = eventLogTrackingService.executeStep(
                     eventLogId,
                     "CREATE_EMPLOYEE",
                     "Create employee record",
                     Map.of(
                             "shiftId", dto.getShiftId(),
                             "jobPositionId", dto.getJobPositionId()
-                    )
+                    ),
+                    "EMPLOYEE_CREATE_FAILED",
+                    () -> {
+                        Shift shift = shiftRepository.findById(dto.getShiftId())
+                                .orElseThrow(() -> new RuntimeException(
+                                        "Shift not found " + dto.getShiftId()
+                                ));
+                        JobPosition jobPosition = jobPositionRepository.findById(dto.getJobPositionId())
+                                .orElseThrow(() -> new RuntimeException(
+                                        "Job position not found " + dto.getJobPositionId()
+                                ));
+
+                        Employee newEmployee = new Employee();
+                        newEmployee.setEmployeeNumber(
+                                "TEMP-" + UUID.randomUUID()
+                        );
+                        newEmployee.setHireDate(LocalDate.now());
+                        newEmployee.setActive(true);
+
+                        applyEmployeeData(newEmployee, dto, shift, jobPosition);
+
+                        newEmployee = employeeRepository.save(newEmployee);
+                        newEmployee.setEmployeeNumber(String.format(
+                                "EMP%03d",
+                                newEmployee.getId()
+                        ));
+
+                        newEmployee = employeeRepository.save(newEmployee);
+
+                        eventLogTrackingService.addEntity(
+                                eventLogId,
+                                "EMPLOYEE",
+                                newEmployee.getId()
+                        );
+
+                        return newEmployee;
+                    }
             );
-
-            Shift shift = shiftRepository.findById(dto.getShiftId())
-                    .orElseThrow(() -> new RuntimeException("Shift not found " + dto.getShiftId()));
-
-            JobPosition jobPosition = jobPositionRepository.findById(dto.getJobPositionId())
-                    .orElseThrow(() -> new RuntimeException("Job position not found " + dto.getJobPositionId()));
-
-            Employee employee = new Employee();
-
-            employee.setEmployeeNumber("TEMP-" + UUID.randomUUID());
-            employee.setFirstName(dto.getFirstName());
-            employee.setLastName(dto.getLastName());
-            employee.setAddress(dto.getAddress());
-            employee.setCity(dto.getCity());
-            employee.setPostalCode(dto.getPostalCode());
-            employee.setBirthDate(dto.getBirthDate());
-            employee.setHireDate(LocalDate.now());
-            employee.setShift(shift);
-            employee.setJobPosition(jobPosition);
-            employee.setActive(true);
-            employee.setSystemUsername(dto.getSystemUsername());
-            employee.setPhone(dto.getPhone());
-            employee.setEmail(dto.getEmail());
-
-            employee = employeeRepository.save(employee);
-            String employeeNumber = String.format(
-                    "EMP%03d",
-                    employee.getId()
-            );
-            employee.setEmployeeNumber(employeeNumber);
-            employeeRepository.save(employee);
-
-            eventLogTrackingService.addEntity(
-                    eventLogId,
-                    "EMPLOYEE",
-                    employee.getId()
-            );
-
-            eventLogTrackingService.completeStep(currentStepId);
-            currentStepId = null;
 
             eventLogTrackingService.completeEvent(eventLogId);
             return employee;
         }catch (RuntimeException e){
-            if(currentStepId != null){
-                eventLogTrackingService.failStep(
-                        currentStepId,
-                        "EMPLOYEE_CREATE_FAILED",
-                        e.getMessage()
-                );
-            }
-
             eventLogTrackingService.failEvent(eventLogId);
             throw e;
         }
@@ -152,7 +133,7 @@ public class EmployeeCrudService {
             Integer employeeId,
             EmployeeCreateDto dto
     ){
-        Employee actingEmployee = getCurrentEmployee();
+        Employee actingEmployee = currentEmployeeService.getCurrentEmployee();
 
         Long eventLogId = eventLogTrackingService.startEvent(
                 UPDATE_EVENT_CODE,
@@ -166,10 +147,8 @@ public class EmployeeCrudService {
                 )
         );
 
-        Long currentStepId = null;
-
         try{
-            currentStepId = eventLogTrackingService.startStep(
+            Employee employee = eventLogTrackingService.executeStep(
                     eventLogId,
                     "UPDATE_EMPLOYEE",
                     "Update employee record",
@@ -177,53 +156,36 @@ public class EmployeeCrudService {
                             "employeeId", employeeId,
                             "shiftId", dto.getShiftId(),
                             "jobPositionId", dto.getJobPositionId()
-                    )
+                    ),
+                    "EMPLOYEE_UPDATE_FAILED",
+                    () -> {
+                        Shift shift = shiftRepository.findById(dto.getShiftId())
+                                .orElseThrow(() -> new RuntimeException("Shift not found " + dto.getShiftId()));
+
+                        JobPosition jobPosition = jobPositionRepository.findById(dto.getJobPositionId())
+                                .orElseThrow(() -> new RuntimeException("Job position not found " + dto.getJobPositionId()));
+
+                        Employee existingEmployee = employeeRepository.findById(employeeId)
+                                .orElseThrow(() -> new RuntimeException("Employee not found " + employeeId));
+
+
+                        applyEmployeeData(existingEmployee, dto, shift, jobPosition);
+
+                        existingEmployee = employeeRepository.save(existingEmployee);
+
+                        eventLogTrackingService.addEntity(
+                                eventLogId,
+                                "EMPLOYEE",
+                                existingEmployee.getId()
+                        );
+
+                        return existingEmployee;
+                    }
             );
-
-            Shift shift = shiftRepository.findById(dto.getShiftId())
-                    .orElseThrow(() -> new RuntimeException("Shift not found " + dto.getShiftId()));
-
-            JobPosition jobPosition = jobPositionRepository.findById(dto.getJobPositionId())
-                    .orElseThrow(() -> new RuntimeException("Job position not found " + dto.getJobPositionId()));
-
-            Employee employee = employeeRepository.findById(employeeId)
-                    .orElseThrow(() -> new RuntimeException("Employee not found " + employeeId));
-
-            employee.setFirstName(dto.getFirstName());
-            employee.setLastName(dto.getLastName());
-            employee.setAddress(dto.getAddress());
-            employee.setCity(dto.getCity());
-            employee.setPostalCode(dto.getPostalCode());
-            employee.setBirthDate(dto.getBirthDate());
-            employee.setShift(shift);
-            employee.setJobPosition(jobPosition);
-            employee.setSystemUsername(dto.getSystemUsername());
-            employee.setPhone(dto.getPhone());
-            employee.setEmail(dto.getEmail());
-
-            employee = employeeRepository.save(employee);
-
-            eventLogTrackingService.addEntity(
-                    eventLogId,
-                    "EMPLOYEE",
-                    employee.getId()
-            );
-
-            eventLogTrackingService.completeStep(currentStepId);
-            currentStepId = null;
 
             eventLogTrackingService.completeEvent(eventLogId);
-
             return employee;
         }catch (RuntimeException e){
-            if(currentStepId != null){
-                eventLogTrackingService.failStep(
-                        currentStepId,
-                        "EMPLOYEE_UPDATE_FAILED",
-                        e.getMessage()
-                );
-            }
-
             eventLogTrackingService.failEvent(eventLogId);
             throw e;
         }
@@ -233,7 +195,7 @@ public class EmployeeCrudService {
     public EmployeeLogin createLogin(
             Integer employeeId
     ){
-        Employee actingEmployee = getCurrentEmployee();
+        Employee actingEmployee = currentEmployeeService.getCurrentEmployee();
 
         Long eventLogId = eventLogTrackingService.startEvent(
                 EMPLOYEE_LOGIN_CREATED,
@@ -243,50 +205,56 @@ public class EmployeeCrudService {
                 Map.of("employeeId", employeeId)
         );
 
-        Long currentStepId = null;
-
         try{
-            currentStepId = eventLogTrackingService.startStep(
+            EmployeeLogin employeeLogin = eventLogTrackingService.executeStep(
                     eventLogId,
                     "CREATE_EMPLOYEE_LOGIN",
                     "Create login credentials for employee",
-                    Map.of("employeeId", employeeId)
+                    Map.of("employeeId", employeeId),
+                    "EMPLOYEE_LOGIN_CREATE_FAILED",
+                    () -> {
+                        Employee employee = employeeRepository
+                                .findById(employeeId)
+                                .orElseThrow(() -> new RuntimeException(
+                                        "Employee not found " + employeeId
+                                ));
+
+                        EmployeeLogin newLogin = new EmployeeLogin();
+
+                        String username = removeDiacritics(
+                                employee.getLastName()
+                                        .toUpperCase(Locale.ROOT)
+                                + "_"
+                                + employee.getFirstName()
+                                        .toUpperCase(Locale.ROOT)
+                        );
+
+                        String hashedPassword = passwordService.hashPassword(
+                                "_FRUGO"
+                                + employee
+                                        .getEmployeeNumber()
+                                + "_"
+                        );
+
+                        newLogin.setEmployee(employee);
+                        newLogin.setUsername(username);
+                        newLogin.setPasswordHash(hashedPassword);
+
+                        newLogin = employeeLoginRepository.save(newLogin);
+
+                        eventLogTrackingService.addEntity(
+                                eventLogId,
+                                "EMPLOYEE",
+                                employee.getId()
+                        );
+
+                        return newLogin;
+                    }
             );
 
-            Employee employee = employeeRepository.findById(employeeId)
-                    .orElseThrow(() -> new RuntimeException("Employee not found " + employeeId));
-
-            EmployeeLogin employeeLogin = new EmployeeLogin();
-
-            String username = removeDiacritics(employee.getLastName().toUpperCase(Locale.ROOT) + "_" + employee.getFirstName().toUpperCase(Locale.ROOT));
-            String hashedPassword = passwordService.hashPassword("_FRUGO" + employee.getEmployeeNumber() + "_");
-
-            employeeLogin.setEmployee(employee);
-            employeeLogin.setUsername(username);
-            employeeLogin.setPasswordHash(hashedPassword);
-
-            employeeLogin = employeeLoginRepository.save(employeeLogin);
-
-            eventLogTrackingService.addEntity(
-                    eventLogId,
-                    "EMPLOYEE",
-                    employee.getId()
-            );
-
-            eventLogTrackingService.completeStep(currentStepId);
-            currentStepId = null;
             eventLogTrackingService.completeEvent(eventLogId);
-
             return employeeLogin;
         }catch (RuntimeException e){
-            if(currentStepId != null){
-                eventLogTrackingService.failStep(
-                        currentStepId,
-                        "EMPLOYEE_LOGIN_CREATE_FAILED",
-                        e.getMessage()
-                );
-            }
-
             eventLogTrackingService.failEvent(eventLogId);
             throw e;
         }
@@ -296,7 +264,7 @@ public class EmployeeCrudService {
     public void deleteLogin(
             Integer employeeId
     ){
-        Employee actingEmployee = getCurrentEmployee();
+        Employee actingEmployee = currentEmployeeService.getCurrentEmployee();
 
         Long eventLogId = eventLogTrackingService.startEvent(
                 EMPLOYEE_LOGIN_DELETED,
@@ -306,53 +274,40 @@ public class EmployeeCrudService {
                 Map.of("employeeId", employeeId)
         );
 
-        Long currentStepId = null;
-
         try{
-            currentStepId = eventLogTrackingService.startStep(
+            eventLogTrackingService.executeVoidStep(
                     eventLogId,
                     "DELETE_EMPLOYEE_LOGIN",
                     "Delete employee login credentials",
-                    Map.of("employeeId", employeeId)
+                    Map.of("employeeId", employeeId),
+                    "EMPLOYEE_LOGIN_DETAIL_FAILED",
+                    () -> {
+                        EmployeeLogin employeeLogin = employeeLoginRepository
+                                .findEmployeeLoginByEmployeeId(employeeId)
+                                .orElseThrow(() -> new RuntimeException(
+                                        "Employee login not found"
+                                ));
+
+                        Integer actingEmployeeId = currentEmployeeService.getCurrentEmployeeId();
+
+                        if(actingEmployeeId.equals(employeeId)){
+                            throw new IllegalStateException(
+                                    "Cannot delete own account"
+                            );
+                        }
+
+                        employeeLoginRepository.delete(employeeLogin);
+
+                        eventLogTrackingService.addEntity(
+                                eventLogId,
+                                "EMPLOYEE",
+                                employeeId
+                        );
+                    }
             );
 
-            EmployeeLogin employeeLogin = employeeLoginRepository.findEmployeeLoginByEmployeeId(employeeId)
-                    .orElseThrow(() -> new RuntimeException("Employee login not found."));
-
-            String username = SecurityContextHolder
-                    .getContext()
-                    .getAuthentication()
-                    .getName();
-            EmployeeLogin loginOfActiveUser = employeeLoginRepository.findByUsername(username)
-                    .orElseThrow(() -> new RuntimeException("Login not found"));
-
-            if (Objects.equals(
-                    employeeLogin.getEmployeeId(),
-                    loginOfActiveUser.getEmployeeId()
-            )) {
-                throw new RuntimeException("Cannot delete own account");
-            }
-
-            employeeLoginRepository.delete(employeeLogin);
-
-            eventLogTrackingService.addEntity(
-                    eventLogId,
-                    "EMPLOYEE",
-                    employeeId
-            );
-
-            eventLogTrackingService.completeStep(currentStepId);
-            currentStepId = null;
             eventLogTrackingService.completeEvent(eventLogId);
         }catch (RuntimeException e){
-            if(currentStepId != null){
-                eventLogTrackingService.failStep(
-                        currentStepId,
-                        "EMPLOYEE_LOGIN_DELETE_FAILED",
-                        e.getMessage()
-                );
-            }
-
             eventLogTrackingService.failEvent(eventLogId);
             throw e;
         }
@@ -363,7 +318,7 @@ public class EmployeeCrudService {
             Integer employeeId,
             boolean active
     ){
-        Employee actingEmployee = getCurrentEmployee();
+        Employee actingEmployee = currentEmployeeService.getCurrentEmployee();
 
         Long eventLogId = eventLogTrackingService.startEvent(
                 EMPLOYEE_STATUS_CHANGED,
@@ -376,92 +331,88 @@ public class EmployeeCrudService {
                 )
         );
 
-        Long currentStepId = null;
-
         try {
-            currentStepId = eventLogTrackingService.startStep(
+            Employee employee = eventLogTrackingService.executeStep(
                     eventLogId,
                     "SET_EMPLOYEE_ACTIVE_STATUS",
                     active ? "Activate employee" : "Deactivate employee",
                     Map.of(
                             "employeeId", employeeId,
                             "active", active
-                    )
+                    ),
+                    "EMPLOYEE_STATUS_CHANGE_FAILED",
+                    () -> {
+                        Employee targetEmployee = employeeRepository.findById(employeeId)
+                                .orElseThrow(() -> new RuntimeException(
+                                        "Employee not found " + employeeId
+                                ));
+
+                        Integer actingEmployeeId = currentEmployeeService.getCurrentEmployeeId();
+
+                        boolean isOwnAccount = employeeLoginRepository
+                                .findEmployeeLoginByEmployeeId(employeeId)
+                                .map(login -> login
+                                        .getEmployeeId()
+                                        .equals(actingEmployeeId)
+                                )
+                                .orElse(false);
+                        if(isOwnAccount){
+                            throw new IllegalStateException(
+                                    "Cannot edit status of own account"
+                            );
+                        }
+
+                        targetEmployee.setActive(active);
+
+                        if(active){
+                            targetEmployee.setTerminationDate(null);
+                        }else{
+                            employeeLoginRepository.findEmployeeLoginByEmployeeId(employeeId)
+                                    .ifPresent(employeeLoginRepository::delete);
+                            targetEmployee.setTerminationDate(LocalDate.now());
+                        }
+
+                        targetEmployee = employeeRepository.save(targetEmployee);
+
+                        eventLogTrackingService.addEntity(
+                                eventLogId,
+                                "EMPLOYEE",
+                                targetEmployee.getId()
+                        );
+                        return targetEmployee;
+                    }
             );
 
-            Employee employee = employeeRepository.findById(employeeId)
-                    .orElseThrow(() -> new RuntimeException("Employee not found " + employeeId));
-
-            String username = SecurityContextHolder
-                    .getContext()
-                    .getAuthentication()
-                    .getName();
-
-            EmployeeLogin loginOfActiveUser = employeeLoginRepository
-                    .findByUsername(username)
-                    .orElseThrow(() -> new RuntimeException("Login not found"));
-
-            if (employeeLoginRepository
-                    .findEmployeeLoginByEmployeeId(employeeId)
-                    .map(login -> Objects.equals(
-                            login.getEmployeeId(),
-                            loginOfActiveUser.getEmployeeId()
-                    ))
-                    .orElse(false)) {
-                throw new RuntimeException("Cannot edit status of own account");
-            }
-
-            employee.setActive(active);
-
-            if(!active){
-                employeeLoginRepository
-                        .findEmployeeLoginByEmployeeId(employeeId)
-                        .ifPresent(employeeLoginRepository::delete);
-
-                employee.setTerminationDate(LocalDate.now());
-            }else{
-                employee.setTerminationDate(null);
-            }
-
-            employee = employeeRepository.save(employee);
-
-            eventLogTrackingService.addEntity(
-                    eventLogId,
-                    "EMPLOYEE",
-                    employee.getId()
-            );
-
-            eventLogTrackingService.completeStep(currentStepId);
-            currentStepId = null;
             eventLogTrackingService.completeEvent(eventLogId);
-
             return employee;
         }catch (RuntimeException e){
-            if(currentStepId != null){
-                eventLogTrackingService.failStep(
-                        currentStepId,
-                        "EMPLOYEE_STATUS_CHANGE_FAILED",
-                        e.getMessage()
-                );
-            }
-
             eventLogTrackingService.failEvent(eventLogId);
             throw e;
         }
     }
 
-    private Employee getCurrentEmployee(){
-        String username = SecurityContextHolder
-                .getContext()
-                .getAuthentication()
-                .getName();
+    private String removeDiacritics(String value){
+        return Normalizer
+                .normalize(value, Normalizer.Form.NFD)
+                .replaceAll("\\p{M}", "");
+    }
 
-        EmployeeLogin employeeLogin = employeeLoginRepository
-                .findByUsername(username)
-                .orElseThrow(() -> new IllegalStateException(
-                        "Employee login not found " + username
-                ));
-
-        return employeeLogin.getEmployee();
+    private void applyEmployeeData(
+            Employee employee,
+            EmployeeCreateDto dto,
+            Shift shift,
+            JobPosition jobPosition
+    ){
+        employee.setFirstName(dto.getFirstName());
+        employee.setLastName(dto.getLastName());
+        employee.setAddress(dto.getAddress());
+        employee.setCity(dto.getCity());
+        employee.setPostalCode(dto.getPostalCode());
+        employee.setBirthDate(dto.getBirthDate());
+        employee.setShift(shift);
+        employee.setJobPosition(jobPosition);
+        employee.setSystemUsername(dto.getSystemUsername());
+        employee.setPhone(dto.getPhone());
+        employee.setEmail(dto.getEmail());
     }
 }

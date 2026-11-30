@@ -2,16 +2,14 @@ package com.lulak.frugo.service.product.transactions;
 
 import com.lulak.frugo.dto.product.transactions.SplitStockItemDto;
 import com.lulak.frugo.model.employee.Employee;
-import com.lulak.frugo.model.employee.EmployeeLogin;
 import com.lulak.frugo.model.product.WarehouseItem;
-import com.lulak.frugo.repository.employee.EmployeeLoginRepository;
 import com.lulak.frugo.repository.pallet.PalletWarehouseItemRepository;
 import com.lulak.frugo.repository.product.WarehouseItemRepository;
+import com.lulak.frugo.service.employee.CurrentEmployeeService;
 import com.lulak.frugo.service.event.EventLogTrackingService;
 import com.lulak.frugo.service.event.StockMovementRecordingService;
 import com.lulak.frugo.service.label.EtiNumberService;
 import jakarta.transaction.Transactional;
-import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 
 import java.util.Map;
@@ -21,34 +19,34 @@ public class WarehouseItemSplitService {
 
     private static final String EVENT_CODE = "WAREHOUSE_ITEM_SPLIT";
     private static final String MOVEMENT_CODE = "SPLIT";
+    private static final String ERROR_CODE = "WAREHOUSE_ITEM_SPLIT_FAILED";
 
     private final WarehouseItemRepository warehouseItemRepository;
     private final PalletWarehouseItemRepository palletWarehouseItemRepository;
-    private final EmployeeLoginRepository employeeLoginRepository;
 
     private final EtiNumberService etiNumberService;
     private final StockMovementRecordingService stockMovementRecordingService;
     private final EventLogTrackingService eventLogTrackingService;
+    private final CurrentEmployeeService currentEmployeeService;
 
     public WarehouseItemSplitService(
             WarehouseItemRepository warehouseItemRepository,
             PalletWarehouseItemRepository palletWarehouseItemRepository,
-            EmployeeLoginRepository employeeLoginRepository,
             EtiNumberService etiNumberService,
             StockMovementRecordingService stockMovementRecordingService,
-            EventLogTrackingService eventLogTrackingService
-    ) {
+            EventLogTrackingService eventLogTrackingService,
+            CurrentEmployeeService currentEmployeeService) {
         this.warehouseItemRepository = warehouseItemRepository;
         this.palletWarehouseItemRepository = palletWarehouseItemRepository;
-        this.employeeLoginRepository = employeeLoginRepository;
         this.etiNumberService = etiNumberService;
         this.stockMovementRecordingService = stockMovementRecordingService;
         this.eventLogTrackingService = eventLogTrackingService;
+        this.currentEmployeeService = currentEmployeeService;
     }
 
     @Transactional
     public WarehouseItem splitWarehouseItem(SplitStockItemDto dto){
-        Employee employee = getCurrentEmployee();
+        Employee employee = currentEmployeeService.getCurrentEmployee();
 
         Long eventLogId = eventLogTrackingService.startEvent(
                 EVENT_CODE,
@@ -61,82 +59,81 @@ public class WarehouseItemSplitService {
                 )
         );
 
-        Long currentStepId = null;
-
         try {
-            currentStepId = eventLogTrackingService.startStep(
+            WarehouseItem originalItem = eventLogTrackingService.executeStep(
                     eventLogId,
                     "VALIDATE_WAREHOUSE_ITEM_SPLIT",
                     "Validate warehouse item and split quantity",
                     Map.of(
                             "etiNumber", dto.eti(),
                             "splitQuantity", dto.quantity()
-                    )
+                    ),
+                    ERROR_CODE,
+                    () -> {
+                        WarehouseItem item = warehouseItemRepository.findByEtiNumberForUpdate(
+                                dto.eti()
+                        )
+                                .orElseThrow(() -> new IllegalStateException(
+                                        "Warehouse item not found " + dto.eti()
+                                ));
+
+                        validateSplit(item, dto.quantity());
+                        return item;
+                    }
             );
 
-            WarehouseItem originalItem = warehouseItemRepository
-                    .findByEtiNumberForUpdate(dto.eti())
-                    .orElseThrow(() -> new IllegalStateException(
-                            "Warehouse item not found " + dto.eti()
-                    ));
-
-            validateSplit(originalItem, dto.quantity());
-
-            eventLogTrackingService.completeStep(currentStepId);
-            currentStepId = null;
-
-            currentStepId = eventLogTrackingService.startStep(
+            WarehouseItem newItem = eventLogTrackingService.executeStep(
                     eventLogId,
                     "CREATE_SPLIT_WAREHOUSE_ITEM",
                     "Create new warehouse item from split",
                     Map.of(
                             "originalEti", originalItem.getEtiNumber(),
                             "splitQuantity", dto.quantity()
-                    )
+                    ),
+                    ERROR_CODE,
+                    () -> {
+                        WarehouseItem splitItem = createSplitWarehouseItem(
+                                originalItem,
+                                dto.quantity()
+                        );
+
+                        splitItem = warehouseItemRepository.save(splitItem);
+
+                        eventLogTrackingService.addEntity(
+                                eventLogId,
+                                "WAREHOUSE_ITEM",
+                                splitItem.getId()
+                        );
+
+                        return splitItem;
+                    }
             );
 
-            WarehouseItem newItem = createSplitWarehouseItem(
-                    originalItem,
-                    dto.quantity()
-            );
-
-            newItem = warehouseItemRepository.save(newItem);
-
-            eventLogTrackingService.addEntity(
-                    eventLogId,
-                    "WAREHOUSE_ITEM",
-                    newItem.getId()
-            );
-
-            eventLogTrackingService.completeStep(currentStepId);
-            currentStepId = null;
-
-            currentStepId = eventLogTrackingService.startStep(
+            eventLogTrackingService.executeVoidStep(
                     eventLogId,
                     "UPDATE_ORIGINAL_WAREHOUSE_ITEM",
-                    "Decrease quantity of iriginal warehouse item",
+                    "Decrease quantity of original warehouse item",
                     Map.of(
                             "originalEti", originalItem.getEtiNumber(),
-                            "splitQuanityt", dto.quantity()
-                    )
+                            "splitQuantity", dto.quantity()
+                    ),
+                    ERROR_CODE,
+                    () -> {
+                        originalItem.setQuantity(
+                                originalItem.getQuantity() - dto.quantity()
+                        );
+
+                        warehouseItemRepository.save(originalItem);
+
+                        eventLogTrackingService.addEntity(
+                                eventLogId,
+                                "WAREHOUSE_ITEM",
+                                originalItem.getId()
+                        );
+                    }
             );
 
-            originalItem.setQuantity(
-                    originalItem.getQuantity() - dto.quantity()
-            );
-
-            warehouseItemRepository.save(originalItem);
-
-            eventLogTrackingService.addEntity(
-                    eventLogId,
-                    "WAREHOUSE_ITEM",
-                    originalItem.getId()
-            );
-
-            eventLogTrackingService.completeStep(currentStepId);
-            currentStepId = null;
-
-            currentStepId = eventLogTrackingService.startStep(
+            eventLogTrackingService.executeVoidStep(
                     eventLogId,
                     "RECORD_SPLIT_MOVEMENT",
                     "Record warehouse item split movement",
@@ -144,40 +141,27 @@ public class WarehouseItemSplitService {
                             "originalEti", originalItem.getEtiNumber(),
                             "newEti", newItem.getEtiNumber(),
                             "quantity", dto.quantity()
+                    ),
+                    ERROR_CODE,
+                    () -> stockMovementRecordingService.recordMovement(
+                            MOVEMENT_CODE,
+                            originalItem,
+                            newItem,
+                            dto.quantity(),
+                            originalItem.getLocation(),
+                            newItem.getLocation(),
+                            employee,
+                            null,
+                            null,
+                            null,
+                            null
                     )
             );
 
-            stockMovementRecordingService.recordMovement(
-                    MOVEMENT_CODE,
-                    originalItem,
-                    newItem,
-                    dto.quantity(),
-                    originalItem.getLocation(),
-                    newItem.getLocation(),
-                    employee,
-                    null,
-                    null,
-                    null,
-                    null
-            );
-
-            eventLogTrackingService.completeStep(currentStepId);
-            currentStepId = null;
-
             eventLogTrackingService.completeEvent(eventLogId);
-
             return newItem;
         }catch (RuntimeException e){
-            if(currentStepId != null){
-                eventLogTrackingService.failStep(
-                        currentStepId,
-                        "WAREHOUSE_ITEM_SPLIT_FAILED",
-                        e.getMessage()
-                );
-            }
-
             eventLogTrackingService.failEvent(eventLogId);
-
             throw e;
         }
     }
@@ -295,20 +279,5 @@ public class WarehouseItemSplitService {
         newItem.setLocation(originalItem.getLocation());
 
         return newItem;
-    }
-
-    private Employee getCurrentEmployee(){
-        String username = SecurityContextHolder
-                .getContext()
-                .getAuthentication()
-                .getName();
-
-        EmployeeLogin employeeLogin = employeeLoginRepository
-                .findByUsername(username)
-                .orElseThrow(() -> new IllegalStateException(
-                        "Employee login not found " + username
-                ));
-
-        return employeeLogin.getEmployee();
     }
 }
