@@ -10,17 +10,15 @@ import com.lulak.frugo.model.product.WarehouseItem;
 import com.lulak.frugo.model.shipment.Shipment;
 import com.lulak.frugo.model.shipment.ShipmentItem;
 import com.lulak.frugo.model.warehouse.Location;
-import com.lulak.frugo.repository.employee.EmployeeLoginRepository;
 import com.lulak.frugo.repository.pallet.PalletRepository;
 import com.lulak.frugo.repository.pallet.PalletWarehouseItemRepository;
 import com.lulak.frugo.repository.product.WarehouseItemRepository;
 import com.lulak.frugo.repository.shipment.ShipmentItemRepository;
 import com.lulak.frugo.repository.warehouse.LocationRepository;
+import com.lulak.frugo.service.employee.CurrentEmployeeService;
 import com.lulak.frugo.service.event.EventLogTrackingService;
 import com.lulak.frugo.service.event.StockMovementRecordingService;
 import jakarta.transaction.Transactional;
-import org.springframework.security.core.Authentication;
-import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
@@ -37,9 +35,9 @@ public class PalletMovementService {
     private final WarehouseItemRepository warehouseItemRepository;
     private final ShipmentItemRepository shipmentItemRepository;
     private final LocationRepository locationRepository;
-    private final EmployeeLoginRepository employeeLoginRepository;
     private final StockMovementRecordingService stockMovementRecordingService;
     private final EventLogTrackingService eventLogTrackingService;
+    private final CurrentEmployeeService currentEmployeeService;
 
     public PalletMovementService(
             PalletRepository palletRepository,
@@ -47,25 +45,24 @@ public class PalletMovementService {
             WarehouseItemRepository warehouseItemRepository,
             ShipmentItemRepository shipmentItemRepository,
             LocationRepository locationRepository,
-            EmployeeLoginRepository employeeLoginRepository,
             StockMovementRecordingService stockMovementRecordingService,
-            EventLogTrackingService eventLogTrackingService
-    ) {
+            EventLogTrackingService eventLogTrackingService,
+            CurrentEmployeeService currentEmployeeService) {
         this.palletRepository = palletRepository;
         this.palletWarehouseItemRepository = palletWarehouseItemRepository;
         this.warehouseItemRepository = warehouseItemRepository;
         this.shipmentItemRepository = shipmentItemRepository;
         this.locationRepository = locationRepository;
-        this.employeeLoginRepository = employeeLoginRepository;
         this.stockMovementRecordingService = stockMovementRecordingService;
         this.eventLogTrackingService = eventLogTrackingService;
+        this.currentEmployeeService = currentEmployeeService;
     }
 
     @Transactional
     public void movePallet(MovePalletDto dto) {
         validateRequest(dto);
 
-        Employee employee = getCurrentEmployee();
+        Employee actingEmployee = currentEmployeeService.getCurrentEmployee();
 
         Pallet pallet = palletRepository
                 .findByEtiNumberForUpdate(dto.palletEti())
@@ -76,7 +73,7 @@ public class PalletMovementService {
         // Create main event
         Long eventLogId = eventLogTrackingService.startEvent(
                 EVENT_CODE,
-                employee,
+                actingEmployee,
                 dto.palletEti(),
                 "Relocation pallet",
                 Map.of(
@@ -239,7 +236,7 @@ public class PalletMovementService {
                             warehouseItem.getQuantity(),
                             currentLocation,
                             targetLocation,
-                            employee,
+                            actingEmployee,
                             pallet,
                             order,
                             shipment,
@@ -353,21 +350,5 @@ public class PalletMovementService {
         }
 
         return locations.get(0);
-    }
-
-    private Employee getCurrentEmployee() {
-        Authentication authentication =
-                SecurityContextHolder.getContext().getAuthentication();
-
-        if (authentication == null || !authentication.isAuthenticated()) {
-            throw new IllegalStateException("User is not authenticated");
-        }
-
-        return employeeLoginRepository
-                .findByUsername(authentication.getName())
-                .orElseThrow(() -> new IllegalStateException(
-                        "Employee login was not found"
-                ))
-                .getEmployee();
     }
 }
