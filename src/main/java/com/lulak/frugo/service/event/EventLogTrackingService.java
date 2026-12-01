@@ -5,6 +5,7 @@ import com.lulak.frugo.model.employee.Employee;
 import org.springframework.stereotype.Service;
 
 import java.util.Map;
+import java.util.function.Supplier;
 
 @Service
 public class EventLogTrackingService {
@@ -44,6 +45,56 @@ public class EventLogTrackingService {
                 name,
                 description,
                 data
+        );
+    }
+
+    public <T> T executeStep(
+            Long eventLogId,
+            String name,
+            String description,
+            Map<String, Object> data,
+            String errorCode,
+            Supplier<T> operation
+    ){
+        Long stepId = startStep(
+                eventLogId,
+                name,
+                description,
+                data
+        );
+
+        try{
+            T result = operation.get();
+            completeStep(stepId);
+            return result;
+        }catch (RuntimeException e){
+            failStep(
+                    stepId,
+                    errorCode,
+                    e.getMessage()
+            );
+            throw e;
+        }
+    }
+
+    public void executeVoidStep(
+            Long eventLogId,
+            String name,
+            String description,
+            Map<String, Object> data,
+            String errorCode,
+            Runnable operation
+    ){
+        executeStep(
+                eventLogId,
+                name,
+                description,
+                data,
+                errorCode,
+                () -> {
+                    operation.run();
+                    return null;
+                }
         );
     }
 
