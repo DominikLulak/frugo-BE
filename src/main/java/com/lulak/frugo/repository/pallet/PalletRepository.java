@@ -51,4 +51,20 @@ public interface PalletRepository extends JpaRepository<Pallet, Integer> {
     Optional<Pallet> findByEtiNumberForUpdate(
             @Param("etiNumber") String etiNumber
     );
+
+    List<Pallet> findAllByShipment_IdOrderById(Integer shipmentId);
+
+    List<Pallet> findAllByShipment_IdAndClosedFalseOrderById(Integer shipmentId);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+        SELECT p
+        FROM Pallet p
+        WHERE p.id = :palletId
+            AND p.shipment.id = :shipmentId
+    """)
+    Optional<Pallet> findByIdAndShipmentIdForUpdate(
+            @Param("palletId") Integer palletId,
+            @Param("shipmentId") Integer shipmentId
+    );
 }

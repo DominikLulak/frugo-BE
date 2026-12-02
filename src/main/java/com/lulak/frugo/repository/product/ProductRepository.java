@@ -24,7 +24,13 @@ public interface ProductRepository extends JpaRepository<Product, Integer> {
             p.shelfLifeDays,
             p.forSale,
             COALESCE(
-                SUM(w.quantity - w.allocatedQuantity),
+                SUM(
+                    CASE
+                        WHEN pallet.id IS NULL
+                            THEN w.quantity - w.allocatedQuantity
+                        ELSE 0
+                    END   
+                ),
                 0
             ),
             p.reorderPoint,
@@ -33,6 +39,9 @@ public interface ProductRepository extends JpaRepository<Product, Integer> {
         FROM Product p
         LEFT JOIN WarehouseItem w
             ON w.product = p
+        LEFT JOIN PalletWarehouseItem pwi
+            ON pwi.warehouseItem.id = w.id
+        LEFT JOIN pwi.pallet pallet
         WHERE
             (
                 COALESCE(:category, '') = ''

@@ -3,6 +3,7 @@ package com.lulak.frugo.service.order;
 import com.lulak.frugo.dto.order.CRUD.*;
 import com.lulak.frugo.model.Status;
 import com.lulak.frugo.model.customer.Customer;
+import com.lulak.frugo.model.employee.Employee;
 import com.lulak.frugo.model.employee.EmployeeLogin;
 import com.lulak.frugo.model.order.Order;
 import com.lulak.frugo.model.order.OrderItem;
@@ -15,6 +16,8 @@ import com.lulak.frugo.repository.order.OrderRepository;
 import com.lulak.frugo.repository.product.ProductRepository;
 import com.lulak.frugo.repository.product.WarehouseItemRepository;
 import com.lulak.frugo.repository.referenceData.StatusRepository;
+import com.lulak.frugo.service.employee.CurrentEmployeeService;
+import com.lulak.frugo.service.shipment.OrderShipmentLifecycleService;
 import jakarta.transaction.Transactional;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
@@ -33,6 +36,8 @@ public class OrderCRUDService {
     private final StatusRepository statusRepository;
     private final EmployeeLoginRepository employeeLoginRepository;
     private final OrderStatusHistoryService orderStatusHistoryService;
+    private final OrderShipmentLifecycleService orderShipmentLifecycleService;
+    private final CurrentEmployeeService currentEmployeeService;
 
     public OrderCRUDService(
             OrderRepository orderRepository,
@@ -42,7 +47,7 @@ public class OrderCRUDService {
             CustomerRepository customerRepository,
             StatusRepository statusRepository,
             EmployeeLoginRepository employeeLoginRepository,
-            OrderStatusHistoryService orderStatusHistoryService){
+            OrderStatusHistoryService orderStatusHistoryService, OrderShipmentLifecycleService orderShipmentLifecycleService, CurrentEmployeeService currentEmployeeService){
         this.orderRepository = orderRepository;
         this.orderItemRepository = orderItemRepository;
         this.warehouseItemRepository = warehouseItemRepository;
@@ -51,6 +56,8 @@ public class OrderCRUDService {
         this.statusRepository = statusRepository;
         this.employeeLoginRepository = employeeLoginRepository;
         this.orderStatusHistoryService = orderStatusHistoryService;
+        this.orderShipmentLifecycleService = orderShipmentLifecycleService;
+        this.currentEmployeeService = currentEmployeeService;
     }
 
     private OrderItem createOrderItem(
@@ -145,35 +152,47 @@ public class OrderCRUDService {
             Product product,
             Integer requestedQuantity,
             Status itemStatus
-    ){
+    ) {
         List<WarehouseItem> warehouseItems =
                 warehouseItemRepository.findAvailableItemsForAllocation(
                         product.getId()
                 );
+
         int remainingQuantity = requestedQuantity;
 
-        for(WarehouseItem warehouseItem : warehouseItems){
-            if(remainingQuantity <= 0){
+        for (WarehouseItem warehouseItem : warehouseItems) {
+            if (remainingQuantity <= 0) {
                 break;
             }
 
-            int packageQuantity = warehouseItem.getQuantityPerPackage();
-            if(packageQuantity <= 0){
-                throw new RuntimeException(
-                        "Invalid package quantity for ERI "
-                        + warehouseItem.getEtiNumber()
+            Integer packageQuantityGrams =
+                    warehouseItem.getQuantityPerPackage();
+
+            if (packageQuantityGrams == null
+                    || packageQuantityGrams <= 0
+                    || packageQuantityGrams % 1000 != 0) {
+                throw new IllegalStateException(
+                        "Package quantity must be a positive whole number "
+                                + "of kilograms for ETI: "
+                                + warehouseItem.getEtiNumber()
                 );
             }
 
-            int availableQuantity = warehouseItem.getQuantity() - warehouseItem.getAllocatedQuantity();
+            int packageQuantityKg = packageQuantityGrams / 1000;
 
-            int availablePackages = availableQuantity / packageQuantity;
-            if(availablePackages <= 0){
-                break;
+            int availableQuantityKg =
+                    warehouseItem.getQuantity()
+                            - warehouseItem.getAllocatedQuantity();
+
+            int availablePackages =
+                    availableQuantityKg / packageQuantityKg;
+
+            if (availablePackages <= 0) {
+                continue;
             }
 
             int requiredPackages = (int) Math.ceil(
-                    (double) remainingQuantity / packageQuantity
+                    (double) remainingQuantity / packageQuantityKg
             );
 
             int packagesToAllocate = Math.min(
@@ -181,27 +200,32 @@ public class OrderCRUDService {
                     availablePackages
             );
 
-            int allocatedQuantity = packagesToAllocate * packageQuantity;
+            int allocatedQuantityKg =
+                    packagesToAllocate * packageQuantityKg;
 
             warehouseItem.setAllocatedQuantity(
-                    warehouseItem.getAllocatedQuantity() + allocatedQuantity
+                    warehouseItem.getAllocatedQuantity()
+                            + allocatedQuantityKg
             );
-
             warehouseItemRepository.save(warehouseItem);
 
             OrderItem orderItem = createOrderItem(
-                    order, warehouseItem, itemStatus, allocatedQuantity
+                    order,
+                    warehouseItem,
+                    itemStatus,
+                    allocatedQuantityKg
             );
             orderItemRepository.save(orderItem);
-            remainingQuantity -= allocatedQuantity;
+
+            remainingQuantity -= allocatedQuantityKg;
         }
 
-        if(remainingQuantity > 0){
+        if (remainingQuantity > 0) {
             throw new RuntimeException(
                     "Insufficient stock for product "
-                    + product.getProductCode()
-                    + ". Missing quantity "
-                    + remainingQuantity
+                            + product.getProductCode()
+                            + ". Missing quantity "
+                            + remainingQuantity
             );
         }
     }
@@ -641,17 +665,14 @@ public class OrderCRUDService {
         order.setStatus(newStatus);
         orderRepository.save(order);
 
-        String username = SecurityContextHolder.getContext()
-                .getAuthentication()
-                .getName();
+        if("RELEASED".equals(newStatus.getCode())){
+            orderShipmentLifecycleService.createForReleasedOrder(order.getId());
+        }
 
-        EmployeeLogin employeeLogin = employeeLoginRepository
-                .findByUsername(username)
-                .orElseThrow(() -> new RuntimeException(
-                        "Employee login not found " + username
-                ));
+        Employee employee = currentEmployeeService.getCurrentEmployee();
+
         orderStatusHistoryService.recordStatusChange(
-                order, oldStatus, newStatus, employeeLogin.getEmployee(), dto.getNote()
+                order, oldStatus, newStatus, employee, dto.getNote()
         );
     }
 }

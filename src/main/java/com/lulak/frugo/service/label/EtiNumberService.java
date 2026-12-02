@@ -11,7 +11,8 @@ public class EtiNumberService {
     private static final String WAREHOUSE_ITEM_SEQUENCE = "WAREHOUSE_ITEM";
     private static final String PALLET_SEQUENCE = "PALLET";
 
-    private static final String ETI_PREFIX = "ETI";
+    private static final String WAREHOUSE_ITEM_PREFIX = "ETI";
+    private static final String PALLET_PREFIX = "PAL";
     private static final int MIN_NUMBER_LENGTH = 4;
 
     private final EtiSequenceRepository etiSequenceRepository;
@@ -22,15 +23,23 @@ public class EtiNumberService {
 
     @Transactional
     public String generateWarehouseItemEti(){
-        return generateEti(WAREHOUSE_ITEM_SEQUENCE);
+
+        return generateEti(
+                WAREHOUSE_ITEM_SEQUENCE,
+                WAREHOUSE_ITEM_PREFIX
+        );
     }
 
     @Transactional
     public String generatePalletEti(){
-        return generateEti(PALLET_SEQUENCE);
+
+        return generateEti(
+                PALLET_SEQUENCE,
+                PALLET_PREFIX
+        );
     }
 
-    private String generateEti(String sequenceCode){
+    private String generateEti(String sequenceCode, String prefix){
         EtiSequence sequence = etiSequenceRepository
                 .findByCodeForUpdate(sequenceCode)
                 .orElseThrow(() -> new IllegalStateException(
@@ -48,11 +57,11 @@ public class EtiNumberService {
         sequence.setLastNumber(nextNumber);
         etiSequenceRepository.save(sequence);
 
-        return formatEti(nextNumber);
+        return formatEti(nextNumber, prefix);
     }
 
-    private String formatEti(int number){
-        return ETI_PREFIX + String.format(
+    private String formatEti(int number, String prefix){
+        return prefix + String.format(
                 "%0" + MIN_NUMBER_LENGTH + "d",
                 number
         );

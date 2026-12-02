@@ -1,5 +1,6 @@
 package com.lulak.frugo.model.pallet;
 
+import com.lulak.frugo.model.shipment.Shipment;
 import com.lulak.frugo.model.warehouse.Location;
 import jakarta.persistence.*;
 
@@ -21,6 +22,10 @@ public class Pallet {
     @Column(name = "is_closed", nullable = false)
     private boolean closed;
 
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "shipment_id")
+    private Shipment shipment;
+
     public Integer getId(){ return id; }
 
     public String getPalletNumber(){ return palletNumber; }
@@ -31,4 +36,7 @@ public class Pallet {
 
     public boolean isClosed(){ return closed; }
     public void setClosed(boolean closed){ this.closed = closed; }
+
+    public Shipment getShipment(){ return shipment; }
+    public void setShipment(Shipment shipment){ this.shipment = shipment; }
 }
