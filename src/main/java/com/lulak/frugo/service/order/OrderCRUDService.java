@@ -4,29 +4,36 @@ import com.lulak.frugo.dto.order.CRUD.*;
 import com.lulak.frugo.model.Status;
 import com.lulak.frugo.model.customer.Customer;
 import com.lulak.frugo.model.employee.Employee;
-import com.lulak.frugo.model.employee.EmployeeLogin;
 import com.lulak.frugo.model.order.Order;
 import com.lulak.frugo.model.order.OrderItem;
 import com.lulak.frugo.model.product.Product;
 import com.lulak.frugo.model.product.WarehouseItem;
 import com.lulak.frugo.repository.customer.CustomerRepository;
-import com.lulak.frugo.repository.employee.EmployeeLoginRepository;
 import com.lulak.frugo.repository.order.OrderItemRepository;
 import com.lulak.frugo.repository.order.OrderRepository;
 import com.lulak.frugo.repository.product.ProductRepository;
 import com.lulak.frugo.repository.product.WarehouseItemRepository;
 import com.lulak.frugo.repository.referenceData.StatusRepository;
 import com.lulak.frugo.service.employee.CurrentEmployeeService;
+import com.lulak.frugo.service.event.EventLogTrackingService;
 import com.lulak.frugo.service.shipment.OrderShipmentLifecycleService;
 import jakarta.transaction.Transactional;
-import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDateTime;
 import java.util.*;
+import java.util.function.Function;
+import java.util.function.Supplier;
 
 @Service
 public class OrderCRUDService {
+
+    private static final String ORDER_CREATED_EVENT_CODE = "ORDER_CREATED";
+    private static final String ORDER_UPDATED_EVENT_CODE = "ORDER_UPDATED";
+    private static final String ORDER_RELEASED_EVENT_CODE = "ORDER_RELEASED";
+    private static final String ORDER_STATUS_CHANGED_EVENT_CODE = "ORDER_STATUS_CHANGED";
+
+    private static final int GRAMS_PER_KILOGRAM = 1000;
 
     private final OrderRepository orderRepository;
     private final OrderItemRepository orderItemRepository;
@@ -34,10 +41,10 @@ public class OrderCRUDService {
     private final ProductRepository productRepository;
     private final CustomerRepository customerRepository;
     private final StatusRepository statusRepository;
-    private final EmployeeLoginRepository employeeLoginRepository;
     private final OrderStatusHistoryService orderStatusHistoryService;
     private final OrderShipmentLifecycleService orderShipmentLifecycleService;
     private final CurrentEmployeeService currentEmployeeService;
+    private final EventLogTrackingService eventLogTrackingService;
 
     public OrderCRUDService(
             OrderRepository orderRepository,
@@ -46,18 +53,77 @@ public class OrderCRUDService {
             ProductRepository productRepository,
             CustomerRepository customerRepository,
             StatusRepository statusRepository,
-            EmployeeLoginRepository employeeLoginRepository,
-            OrderStatusHistoryService orderStatusHistoryService, OrderShipmentLifecycleService orderShipmentLifecycleService, CurrentEmployeeService currentEmployeeService){
+            OrderStatusHistoryService orderStatusHistoryService, OrderShipmentLifecycleService orderShipmentLifecycleService, CurrentEmployeeService currentEmployeeService, EventLogTrackingService eventLogTrackingService){
         this.orderRepository = orderRepository;
         this.orderItemRepository = orderItemRepository;
         this.warehouseItemRepository = warehouseItemRepository;
         this.productRepository = productRepository;
         this.customerRepository = customerRepository;
         this.statusRepository = statusRepository;
-        this.employeeLoginRepository = employeeLoginRepository;
         this.orderStatusHistoryService = orderStatusHistoryService;
         this.orderShipmentLifecycleService = orderShipmentLifecycleService;
         this.currentEmployeeService = currentEmployeeService;
+        this.eventLogTrackingService = eventLogTrackingService;
+    }
+
+    private <T> T trackOrderMutation(
+            String eventCode,
+            Integer orderId,
+            String reference,
+            String eventDescription,
+            Map<String, Object> eventData,
+            String stepName,
+            String stepDescription,
+            String errorCode,
+            Supplier<T> operation,
+            Function<T, Integer> orderIdResolver
+    ){
+        Employee actionEmployee = currentEmployeeService.getCurrentEmployee();
+
+        Long eventLogId = eventLogTrackingService.startEvent(
+                eventCode,
+                actionEmployee,
+                reference,
+                eventDescription,
+                eventData
+        );
+
+        try {
+            if(orderId != null){
+                eventLogTrackingService.addEntity(
+                        eventLogId,
+                        "ORDER",
+                        orderId
+                );
+            }
+
+            T result = eventLogTrackingService.executeStep(
+                    eventLogId,
+                    stepName,
+                    stepDescription,
+                    eventData,
+                    errorCode,
+                    operation
+            );
+
+            if(orderId == null){
+                Integer createdOrderId = orderIdResolver.apply(result);
+
+                if(createdOrderId != null){
+                    eventLogTrackingService.addEntity(
+                            eventLogId,
+                            "ORDER",
+                            createdOrderId
+                    );
+                }
+            }
+
+            eventLogTrackingService.completeEvent(eventLogId);
+            return result;
+        } catch (RuntimeException e) {
+            eventLogTrackingService.failEvent(eventLogId);
+            throw e;
+        }
     }
 
     private OrderItem createOrderItem(
@@ -75,6 +141,21 @@ public class OrderCRUDService {
         item.setStatus(status);
 
         return item;
+    }
+
+    private int getPackageQuantityKg(WarehouseItem warehouseItem){
+        Integer packageQuantityGrams = warehouseItem.getQuantityPerPackage();
+
+        if(packageQuantityGrams == null
+            || packageQuantityGrams <= 0
+            || packageQuantityGrams % GRAMS_PER_KILOGRAM != 0){
+            throw new IllegalStateException(
+                    "Package quantity must be a positive whole number of kilograms for ETI "
+                    + warehouseItem.getEtiNumber()
+            );
+        }
+
+        return packageQuantityGrams / GRAMS_PER_KILOGRAM;
     }
 
     private void allocateWarehouseItems(
@@ -103,41 +184,34 @@ public class OrderCRUDService {
             }
 
             WarehouseItem warehouseItem = orderItem.getWarehouseItem();
+            int packageQuantityKg = getPackageQuantityKg(warehouseItem);
 
-            int packageQuantity = warehouseItem.getQuantityPerPackage();
+            int availableQuantityKg = warehouseItem.getQuantity() - warehouseItem.getAllocatedQuantity();
 
-            if(packageQuantity <= 0){
-                throw new RuntimeException(
-                        "Invalid package quantity for ETI: " + warehouseItem.getEtiNumber()
-                );
-            }
-
-            int availableQuantity = warehouseItem.getQuantity() - warehouseItem.getAllocatedQuantity();
-
-            int availablePackages = availableQuantity/packageQuantity;
+            int availablePackages = availableQuantityKg / packageQuantityKg;
 
             if(availablePackages <= 0){
                 continue;
             }
 
             int requiredPackages = (int) Math.ceil(
-                    (double) remainingQuantity/packageQuantity
+                    (double) remainingQuantity/packageQuantityKg
             );
 
             int packageToAllocate = Math.min(requiredPackages, availablePackages);
-            int allocatedQuantity = packageToAllocate * packageQuantity;
+            int allocatedQuantityKg = packageToAllocate * packageQuantityKg;
 
             warehouseItem.setAllocatedQuantity(
-                    warehouseItem.getAllocatedQuantity() + allocatedQuantity
+                    warehouseItem.getAllocatedQuantity() + allocatedQuantityKg
             );
             warehouseItemRepository.save(warehouseItem);
 
             orderItem.setQuantity(
-                    orderItem.getQuantity() + allocatedQuantity
+                    orderItem.getQuantity() + allocatedQuantityKg
             );
             orderItemRepository.save(orderItem);
 
-            remainingQuantity -= allocatedQuantity;
+            remainingQuantity -= allocatedQuantityKg;
         }
 
         if(remainingQuantity > 0){
@@ -165,29 +239,13 @@ public class OrderCRUDService {
                 break;
             }
 
-            Integer packageQuantityGrams =
-                    warehouseItem.getQuantityPerPackage();
+            int packageQuantityKg = getPackageQuantityKg(warehouseItem);
 
-            if (packageQuantityGrams == null
-                    || packageQuantityGrams <= 0
-                    || packageQuantityGrams % 1000 != 0) {
-                throw new IllegalStateException(
-                        "Package quantity must be a positive whole number "
-                                + "of kilograms for ETI: "
-                                + warehouseItem.getEtiNumber()
-                );
-            }
+            int availableQuantityKg = warehouseItem.getQuantity() - warehouseItem.getAllocatedQuantity();
 
-            int packageQuantityKg = packageQuantityGrams / 1000;
+            int availablePackages = availableQuantityKg / packageQuantityKg;
 
-            int availableQuantityKg =
-                    warehouseItem.getQuantity()
-                            - warehouseItem.getAllocatedQuantity();
-
-            int availablePackages =
-                    availableQuantityKg / packageQuantityKg;
-
-            if (availablePackages <= 0) {
+            if(availablePackages <= 0){
                 continue;
             }
 
@@ -196,16 +254,13 @@ public class OrderCRUDService {
             );
 
             int packagesToAllocate = Math.min(
-                    requiredPackages,
-                    availablePackages
+                    requiredPackages, availablePackages
             );
 
-            int allocatedQuantityKg =
-                    packagesToAllocate * packageQuantityKg;
+            int allocatedQuantityKg = packagesToAllocate * packageQuantityKg;
 
             warehouseItem.setAllocatedQuantity(
-                    warehouseItem.getAllocatedQuantity()
-                            + allocatedQuantityKg
+                    warehouseItem.getAllocatedQuantity() + allocatedQuantityKg
             );
             warehouseItemRepository.save(warehouseItem);
 
@@ -220,8 +275,8 @@ public class OrderCRUDService {
             remainingQuantity -= allocatedQuantityKg;
         }
 
-        if (remainingQuantity > 0) {
-            throw new RuntimeException(
+        if(remainingQuantity < 0){
+            throw new IllegalStateException(
                     "Insufficient stock for product "
                             + product.getProductCode()
                             + ". Missing quantity "
@@ -282,20 +337,14 @@ public class OrderCRUDService {
 
         for(OrderItem orderItem : sortedItems){
             WarehouseItem warehouseItem = orderItem.getWarehouseItem();
-            int packageQuantity = warehouseItem.getQuantityPerPackage();
 
-            if(packageQuantity <= 0){
-                throw new IllegalStateException(
-                        "Invalid package quantity for ETI: "
-                        + warehouseItem.getEtiNumber()
-                );
-            }
+            int packageQuantityKg = getPackageQuantityKg(warehouseItem);
 
-            while(currentQuantity - packageQuantity >= targetQuantity
-                && orderItem.getQuantity() - packageQuantity
+            while(currentQuantity - packageQuantityKg >= targetQuantity
+                && orderItem.getQuantity() - packageQuantityKg
                     >= orderItem.getPickedQuantity()
             ){
-                if(warehouseItem.getAllocatedQuantity() < packageQuantity){
+                if(warehouseItem.getAllocatedQuantity() < packageQuantityKg){
                     throw new IllegalStateException(
                             "Insufficient allocated quantity for ETI: "
                             + warehouseItem.getEtiNumber()
@@ -303,13 +352,13 @@ public class OrderCRUDService {
                 }
 
                 orderItem.setQuantity(
-                        orderItem.getQuantity() - packageQuantity
+                        orderItem.getQuantity() - packageQuantityKg
                 );
                 warehouseItem.setAllocatedQuantity(
-                        warehouseItem.getAllocatedQuantity() - packageQuantity
+                        warehouseItem.getAllocatedQuantity() - packageQuantityKg
                 );
 
-                currentQuantity -= packageQuantity;
+                currentQuantity -= packageQuantityKg;
             }
 
             if(currentQuantity == targetQuantity){
@@ -364,9 +413,7 @@ public class OrderCRUDService {
             Status newStatus
     ){
         for(OrderItem item : orderItems){
-            String currentStatus = item.getStatus().getCode();
-
-            if("COMPLETED".equals(currentStatus)){
+            if("COMPLETED".equals(item.getStatus().getCode())){
                 continue;
             }
             item.setStatus(newStatus);
@@ -400,72 +447,88 @@ public class OrderCRUDService {
 
     @Transactional
     public Order createOrder(OrderCreateDto dto){
-        Customer customer = customerRepository.findById(dto.getCustomerId())
-                .orElseThrow(() -> new IllegalStateException("Customer not found " + dto.getCustomerId()));
+        int itemCount =
+                dto == null || dto.getItems() == null
+                        ? 0
+                        : dto.getItems().size();
 
-        if(dto.getItems() == null || dto.getItems().isEmpty()){
-            throw new IllegalStateException("Order must contain at least one product");
-        }
+        return trackOrderMutation(
+                ORDER_CREATED_EVENT_CODE,
+                null,
+                null,
+                "Create order",
+                Map.of("itemCount", itemCount),
+                "CREATE_ORDER",
+                "Validate order, allocate stock and create order",
+                "ORDER_CREATE_FAILED",
+                () -> {
+                    Customer customer = customerRepository.findById(dto.getCustomerId())
+                            .orElseThrow(() -> new IllegalStateException("Customer not found " + dto.getCustomerId()));
 
-        Set<Integer> productIds = new HashSet<>();
+                    if(dto.getItems() == null || dto.getItems().isEmpty()){
+                        throw new IllegalStateException("Order must contain at least one product");
+                    }
 
-        for(OrderItemCreateDto itemDto : dto.getItems()){
-            if(itemDto.getProductId() == null
-                || itemDto.getQuantity() == null
-                || itemDto.getQuantity() <= 0
-            ){
-                throw new RuntimeException("Invalid order item");
-            }
+                    Set<Integer> productIds = new HashSet<>();
 
-            if(!productIds.add(itemDto.getProductId())){
-                throw new RuntimeException(
-                        "Duplicate product in order: " + itemDto.getProductId()
-                );
-            }
-        }
+                    for(OrderItemCreateDto itemDto : dto.getItems()){
+                        if(itemDto.getProductId() == null
+                                || itemDto.getQuantity() == null
+                                || itemDto.getQuantity() <= 0
+                        ){
+                            throw new RuntimeException("Invalid order item");
+                        }
 
-        Status enteredStatus = statusRepository.findByCode("ENTERED")
-                .orElseThrow(() -> new RuntimeException("Status ENTERED not found"));
+                        if(!productIds.add(itemDto.getProductId())){
+                            throw new RuntimeException(
+                                    "Duplicate product in order: " + itemDto.getProductId()
+                            );
+                        }
+                    }
 
-        Order order = new Order();
+                    Status enteredStatus = statusRepository.findByCode("ENTERED")
+                            .orElseThrow(() -> new RuntimeException("Status ENTERED not found"));
 
-        order.setCustomer(customer);
-        order.setCreatedAt(LocalDateTime.now());
-        order.setStatus(enteredStatus);
-        order.setOrderNumber("TEMP-" + UUID.randomUUID());
+                    Order order = new Order();
+                    order.setCustomer(customer);
+                    order.setCreatedAt(LocalDateTime.now());
+                    order.setStatus(enteredStatus);
+                    order.setOrderNumber("TEMP-" + UUID.randomUUID());
 
-        order = orderRepository.save(order);
+                    order = orderRepository.save(order);
 
-        String orderNumber = String.format(
-                "ORD-%d-%05d",
-                order.getCreatedAt().getYear(),
-                order.getId()
+                    String orderNumber = String.format(
+                            "ORD-%d-%05d",
+                            order.getCreatedAt().getYear(),
+                            order.getId()
+                    );
+
+                    order.setOrderNumber(orderNumber);
+
+                    for (OrderItemCreateDto itemDto: dto.getItems()){
+                        Product product = getOrderableProduct(itemDto.getProductId());
+
+                        allocateNewWarehouseItems(
+                                order, product, itemDto.getQuantity(), enteredStatus
+                        );
+                    }
+
+                    order = orderRepository.save(order);
+
+                    Employee actingEmployee = currentEmployeeService.getCurrentEmployee();
+
+                    orderStatusHistoryService.recordStatusChange(
+                            order,
+                            null,
+                            enteredStatus,
+                            actingEmployee,
+                            "Vytvoreni objednavky"
+                    );
+
+                    return order;
+                },
+                Order::getId
         );
-
-        order.setOrderNumber(orderNumber);
-
-        for (OrderItemCreateDto itemDto: dto.getItems()){
-            Product product = getOrderableProduct(itemDto.getProductId());
-
-            allocateNewWarehouseItems(
-                    order, product, itemDto.getQuantity(), enteredStatus
-            );
-        }
-
-        String username = SecurityContextHolder
-                .getContext()
-                .getAuthentication()
-                .getName();
-
-        EmployeeLogin employeeLogin = employeeLoginRepository
-                .findByUsername(username)
-                .orElseThrow(() -> new RuntimeException("Login not found " + username));
-
-        orderStatusHistoryService.recordStatusChange(
-                order, null, enteredStatus, employeeLogin.getEmployee(), "Vytvoření objednávky"
-        );
-
-        return order;
     }
 
     @Transactional
@@ -473,28 +536,43 @@ public class OrderCRUDService {
             Integer orderId,
             OrderItemCreateDto dto
     ){
-        Order order = getEditableOrder(orderId);
+        trackOrderMutation(
+                ORDER_UPDATED_EVENT_CODE,
+                orderId,
+                String.valueOf(orderId),
+                "Add product to order",
+                Map.of("orderId", orderId),
+                "ADD_ORDER_ITEM",
+                "Validate and allocate product to order",
+                "ORDER_ITEM_ADD_FAILED",
+                () -> {
+                    Order order = getEditableOrder(orderId);
 
-        if(dto.getQuantity() == null || dto.getQuantity() <= 0){
-            throw new RuntimeException("Quantity must be greater than zero");
-        }
+                    if(dto.getQuantity() == null || dto.getQuantity() <= 0){
+                        throw new RuntimeException("Quantity must be greater than zero");
+                    }
 
-        Product product = getOrderableProduct(dto.getProductId());
+                    Product product = getOrderableProduct(dto.getProductId());
 
-        boolean alreadyExists = orderItemRepository
-                .existsByOrderIdAndWarehouseItemProductId(
-                        orderId, product.getId()
-                );
+                    boolean alreadyExists = orderItemRepository
+                            .existsByOrderIdAndWarehouseItemProductId(
+                                    orderId, product.getId()
+                            );
 
-        if(alreadyExists){
-            throw new RuntimeException(
-                    "Product already exists in order: "
-                    + product.getProductCode()
-            );
-        }
+                    if(alreadyExists){
+                        throw new RuntimeException(
+                                "Product already exists in order: "
+                                        + product.getProductCode()
+                        );
+                    }
 
-        allocateWarehouseItems(
-                order, product, dto.getQuantity(), order.getStatus()
+                    allocateWarehouseItems(
+                            order, product, dto.getQuantity(), order.getStatus()
+                    );
+
+                    return null;
+                },
+                ignored -> orderId
         );
     }
 
@@ -503,176 +581,261 @@ public class OrderCRUDService {
             Integer orderId,
             Integer productId,
             OrderItemUpdateDto dto
-    ){
-        Order order = getEditableOrder(orderId);
+    ) {
+        trackOrderMutation(
+                ORDER_UPDATED_EVENT_CODE,
+                orderId,
+                String.valueOf(orderId),
+                "Update product quantity in order",
+                Map.of(
+                        "orderId", orderId,
+                        "productId", productId
+                ),
+                "UPDATE_ORDER_ITEM",
+                "Validate and update product quantity",
+                "ORDER_ITEM_UPDATE_FAILED",
+                () -> {
+                    Order order = getEditableOrder(orderId);
 
-        if(dto.getQuantity() == null || dto.getQuantity() <= 0){
-            throw new IllegalStateException(
-                    "Quantity must be greater than zero"
-            );
-        }
+                    if (dto.getQuantity() == null
+                            || dto.getQuantity() <= 0) {
+                        throw new IllegalArgumentException(
+                                "Quantity must be greater than zero"
+                        );
+                    }
 
-        List<OrderItem> orderItems =
-                orderItemRepository.findAllByOrderIdAndWarehouseItemProductId(
-                        orderId, productId
-                );
-        if(orderItems.isEmpty()){
-            throw new RuntimeException(
-                    "Product not found in order: " + productId
-            );
-        }
+                    List<OrderItem> orderItems =
+                            orderItemRepository
+                                    .findAllByOrderIdAndWarehouseItemProductId(
+                                            orderId,
+                                            productId
+                                    );
 
-        int currentQuantity = orderItems.stream()
-                .mapToInt(OrderItem::getQuantity)
-                .sum();
-        int pickedQuantity = orderItems.stream()
-                .mapToInt(OrderItem::getPickedQuantity)
-                .sum();
-        int newQuantity = dto.getQuantity();
+                    if (orderItems.isEmpty()) {
+                        throw new IllegalArgumentException(
+                                "Product not found in order: " + productId
+                        );
+                    }
 
-        if(newQuantity < pickedQuantity){
-            throw new RuntimeException(
-                    "Quantity cannot be lower than already picked quantity"
-            );
-        }
+                    int currentQuantity = orderItems.stream()
+                            .mapToInt(OrderItem::getQuantity)
+                            .sum();
 
-        if(newQuantity == currentQuantity){
-            return;
-        }
+                    int pickedQuantity = orderItems.stream()
+                            .mapToInt(OrderItem::getPickedQuantity)
+                            .sum();
 
-        if(newQuantity > currentQuantity){
-            Product product = orderItems.get(0)
-                    .getWarehouseItem()
-                    .getProduct();
+                    int newQuantity = dto.getQuantity();
 
-            allocateWarehouseItems(
-                    order, product, newQuantity - currentQuantity, order.getStatus()
-            );
-        }else{
-            decreaseAllocation(orderItems, newQuantity);
-        }
+                    if (newQuantity < pickedQuantity) {
+                        throw new IllegalStateException(
+                                "Quantity cannot be lower than already "
+                                        + "picked quantity"
+                        );
+                    }
+
+                    if (newQuantity == currentQuantity) {
+                        return null;
+                    }
+
+                    if (newQuantity > currentQuantity) {
+                        Product product = orderItems.get(0)
+                                .getWarehouseItem()
+                                .getProduct();
+
+                        allocateWarehouseItems(
+                                order,
+                                product,
+                                newQuantity - currentQuantity,
+                                order.getStatus()
+                        );
+                    } else {
+                        decreaseAllocation(orderItems, newQuantity);
+                    }
+
+                    return null;
+                },
+                ignored -> orderId
+        );
     }
 
     @Transactional
     public void deleteItem(Integer orderId, Integer productId){
-        getEditableOrder(orderId);
+        trackOrderMutation(
+                ORDER_UPDATED_EVENT_CODE,
+                orderId,
+                String.valueOf(orderId),
+                "Remove product from order",
+                Map.of(
+                        "orderId", orderId,
+                        "productId", productId
+                ),
+                "DELETE_ORDER_ITEM",
+                "Release allocated stock and remove poroduct",
+                "ORDER_ITEM_DELETE_FAILED",
+                () -> {
+                    getEditableOrder(orderId);
 
-        List<OrderItem> orderItems =
-                orderItemRepository.findAllByOrderIdAndWarehouseItemProductId(
-                        orderId, productId
-                );
-        if(orderItems.isEmpty()){
-            throw new RuntimeException(
-                    "Product not found in order: " + productId
-            );
-        }
+                    List<OrderItem> orderItems =
+                            orderItemRepository.findAllByOrderIdAndWarehouseItemProductId(
+                                    orderId, productId
+                            );
+                    if(orderItems.isEmpty()){
+                        throw new RuntimeException(
+                                "Product not found in order: " + productId
+                        );
+                    }
 
-        long totalItemCount = orderItemRepository.countByOrderId(orderId);
-        if(orderItems.size() == totalItemCount){
-            throw new IllegalStateException(
-                    "Cannot delete the last product from an order"
-            );
-        }
+                    long totalItemCount = orderItemRepository.countByOrderId(orderId);
+                    if(orderItems.size() == totalItemCount){
+                        throw new IllegalStateException(
+                                "Cannot delete the last product from an order"
+                        );
+                    }
 
-        boolean hasPickedItems = orderItems.stream()
-                .anyMatch(item -> item.getPickedQuantity() > 0);
-        if(hasPickedItems){
-            throw new IllegalStateException(
-                    "Cannot delete product with already picked quantity"
-            );
-        }
+                    boolean hasPickedItems = orderItems.stream()
+                            .anyMatch(item -> item.getPickedQuantity() > 0);
+                    if(hasPickedItems){
+                        throw new IllegalStateException(
+                                "Cannot delete product with already picked quantity"
+                        );
+                    }
 
-        for(OrderItem item : orderItems){
-            WarehouseItem warehouseItem = item.getWarehouseItem();
+                    for(OrderItem item : orderItems){
+                        WarehouseItem warehouseItem = item.getWarehouseItem();
 
-            int newAllocatedQuantity =
-                    warehouseItem.getAllocatedQuantity() - item.getQuantity();
+                        int newAllocatedQuantity =
+                                warehouseItem.getAllocatedQuantity() - item.getQuantity();
 
-            if(newAllocatedQuantity < 0){
-                throw new IllegalStateException(
-                        "Allocated quantity cannot be negative for EIT "
-                        + warehouseItem.getEtiNumber()
-                );
-            }
+                        if(newAllocatedQuantity < 0){
+                            throw new IllegalStateException(
+                                    "Allocated quantity cannot be negative for EIT "
+                                            + warehouseItem.getEtiNumber()
+                            );
+                        }
 
-            warehouseItem.setAllocatedQuantity(newAllocatedQuantity);
-            warehouseItemRepository.save(warehouseItem);
-        }
-
-        orderItemRepository.deleteAll(orderItems);
+                        warehouseItem.setAllocatedQuantity(newAllocatedQuantity);
+                        warehouseItemRepository.save(warehouseItem);
+                    }
+                    orderItemRepository.deleteAll(orderItems);
+                    return null;
+                },
+                ignored -> orderId
+        );
     }
 
     @Transactional
-    public void updateOrder(Integer orderId, OrderUpdateDto dto){
-        Order order = getEditableOrder(orderId);
+    public void updateOrder(
+            Integer orderId,
+            OrderUpdateDto dto
+    ) {
+        trackOrderMutation(
+                ORDER_UPDATED_EVENT_CODE,
+                orderId,
+                String.valueOf(orderId),
+                "Change customer on order",
+                Map.of("orderId", orderId),
+                "UPDATE_ORDER_CUSTOMER",
+                "Validate and update order customer",
+                "ORDER_CUSTOMER_UPDATE_FAILED",
+                () -> {
+                    Order order = getEditableOrder(orderId);
 
-        if(dto.getCustomerId() == null){
-            throw new IllegalStateException(
-                    "Customer ID cannot be null"
-            );
-        }
+                    if (dto.getCustomerId() == null) {
+                        throw new IllegalArgumentException(
+                                "Customer ID cannot be null"
+                        );
+                    }
 
-        Customer customer = customerRepository.findById(dto.getCustomerId())
-                .orElseThrow(() -> new RuntimeException(
-                        "Customer not found " + dto.getCustomerId()
-                ));
+                    Customer customer = customerRepository
+                            .findById(dto.getCustomerId())
+                            .orElseThrow(() -> new IllegalArgumentException(
+                                    "Customer not found "
+                                            + dto.getCustomerId()
+                            ));
 
-        if(order.getCustomer().getId().equals(customer.getId())){
-            return;
-        }
+                    if (order.getCustomer().getId().equals(customer.getId())) {
+                        return null;
+                    }
 
-        order.setCustomer(customer);
-        orderRepository.save(order);
+                    order.setCustomer(customer);
+                    orderRepository.save(order);
+                    return null;
+                },
+                ignored -> orderId
+        );
     }
 
     @Transactional
     public void changeStatus(Integer orderId, OrderStatusChangeDto dto){
-        Order order = orderRepository.findById(orderId)
-                .orElseThrow(() -> new RuntimeException(
-                        "Order not found " + orderId
-                ));
+        String requestedStatus =
+                dto == null ? null : dto.getStatusCode();
 
-        Status oldStatus = order.getStatus();
+        String eventCode = "RELEASED".equals(requestedStatus)
+                ? ORDER_RELEASED_EVENT_CODE
+                : ORDER_STATUS_CHANGED_EVENT_CODE;
 
-        Status newStatus = statusRepository.findByCode(dto.getStatusCode())
-                .orElseThrow(() -> new RuntimeException(
-                        "Status not found " + dto.getStatusCode()
-                ));
+        trackOrderMutation(
+                eventCode,
+                orderId,
+                String.valueOf(orderId),
+                "Change order status",
+                Map.of("orderId", orderId),
+                "CHANGE_ORDER_STATUS",
+                "Validate and apply order status change",
+                "ORDER_STATUS_CHANGE_FAILED",
+                () -> {
+                    Order order = orderRepository.findById(orderId)
+                            .orElseThrow(() -> new RuntimeException(
+                                    "Order not found " + orderId
+                            ));
 
-        validateStatusTransition(
-                oldStatus.getCode(), newStatus.getCode()
-        );
+                    Status oldStatus = order.getStatus();
 
-        List<OrderItem> orderItems =
-                orderItemRepository.findAllByOrderId(orderId);
+                    Status newStatus = statusRepository.findByCode(dto.getStatusCode())
+                            .orElseThrow(() -> new RuntimeException(
+                                    "Status not found " + dto.getStatusCode()
+                            ));
 
-        if("CANCELLED".equals(newStatus.getCode())){
-            boolean hasFinishedItems = orderItems.stream()
-                    .anyMatch(item -> "FINISHED".equals(item.getStatus().getCode()));
+                    validateStatusTransition(
+                            oldStatus.getCode(), newStatus.getCode()
+                    );
 
-            boolean hasPickedItems = orderItems.stream()
-                    .anyMatch(item -> item.getPickedQuantity() > 0);
-            if(hasFinishedItems || hasPickedItems){
-                throw new IllegalStateException(
-                        "Cannot cancel an order with picked or finished items"
-                );
-            }
+                    List<OrderItem> orderItems =
+                            orderItemRepository.findAllByOrderId(orderId);
 
-            releaseOrderAllocations(orderItems);
-        }
-        updateOrderItemsStatus(orderItems, newStatus);
+                    if("CANCELLED".equals(newStatus.getCode())){
+                        boolean hasFinishedItems = orderItems.stream()
+                                .anyMatch(item -> "FINISHED".equals(item.getStatus().getCode()));
 
-        order.setStatus(newStatus);
-        orderRepository.save(order);
+                        boolean hasPickedItems = orderItems.stream()
+                                .anyMatch(item -> item.getPickedQuantity() > 0);
+                        if(hasFinishedItems || hasPickedItems){
+                            throw new IllegalStateException(
+                                    "Cannot cancel an order with picked or finished items"
+                            );
+                        }
 
-        if("RELEASED".equals(newStatus.getCode())){
-            orderShipmentLifecycleService.createForReleasedOrder(order.getId());
-        }
+                        releaseOrderAllocations(orderItems);
+                    }
+                    updateOrderItemsStatus(orderItems, newStatus);
 
-        Employee employee = currentEmployeeService.getCurrentEmployee();
+                    order.setStatus(newStatus);
+                    orderRepository.save(order);
 
-        orderStatusHistoryService.recordStatusChange(
-                order, oldStatus, newStatus, employee, dto.getNote()
+                    if("RELEASED".equals(newStatus.getCode())){
+                        orderShipmentLifecycleService.createForReleasedOrder(order.getId());
+                    }
+
+                    Employee employee = currentEmployeeService.getCurrentEmployee();
+
+                    orderStatusHistoryService.recordStatusChange(
+                            order, oldStatus, newStatus, employee, dto.getNote()
+                    );
+
+                    return null;
+                },
+                ignored -> orderId
         );
     }
 }
