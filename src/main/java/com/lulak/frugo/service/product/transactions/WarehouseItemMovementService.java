@@ -89,6 +89,18 @@ public class WarehouseItemMovementService {
 
             Location currentLocation = warehouseItem.getLocation();
 
+            if(currentLocation.isTerminal()){
+                throw new IllegalStateException(
+                        "Warehouse item cannot be moved from a terminal location by a normal relocation"
+                );
+            }
+
+            if(targetLocation.isTerminal()){
+                throw new IllegalStateException(
+                        "Warehouse item cannot be moved to a terminal location by a normal relocation"
+                );
+            }
+
             if(currentLocation.getId().equals(targetLocation.getId())){
                 throw new IllegalStateException(
                         "Warehouse item is already at location"

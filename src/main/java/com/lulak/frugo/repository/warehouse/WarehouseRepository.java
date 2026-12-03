@@ -52,7 +52,8 @@ public interface WarehouseRepository extends JpaRepository<Warehouse, Integer> {
             l.rack,
             l.level,
             l.position,
-            l.canBeOrdered
+            l.canBeOrdered,
+            l.terminal
         )
         FROM Location l
         WHERE l.sector.id = :sectorId

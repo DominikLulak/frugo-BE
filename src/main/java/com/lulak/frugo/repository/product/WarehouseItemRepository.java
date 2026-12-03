@@ -14,6 +14,8 @@ import java.util.Optional;
 
 public interface WarehouseItemRepository extends JpaRepository<WarehouseItem, Integer> {
 
+    boolean existsByLocation_Id(Integer locationId);
+
     @Query("""
         SELECT new com.lulak.frugo.dto.product.AdminWarehouseItemListDto(
             w.id,

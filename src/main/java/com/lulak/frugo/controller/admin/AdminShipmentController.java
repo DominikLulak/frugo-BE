@@ -3,6 +3,8 @@ package com.lulak.frugo.controller.admin;
 import com.lulak.frugo.dto.shipment.AdminShipmentDetailDto;
 import com.lulak.frugo.dto.shipment.AdminShipmentListDto;
 import com.lulak.frugo.service.shipment.AdminShipmentService;
+import com.lulak.frugo.service.shipment.ShipmentProcessingService;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
@@ -14,11 +16,14 @@ import java.util.List;
 public class AdminShipmentController {
 
     private final AdminShipmentService adminShipmentService;
+    private final ShipmentProcessingService shipmentProcessingService;
 
     public AdminShipmentController(
-            AdminShipmentService adminShipmentService
+            AdminShipmentService adminShipmentService,
+            ShipmentProcessingService shipmentProcessingService
     ){
         this.adminShipmentService = adminShipmentService;
+        this.shipmentProcessingService = shipmentProcessingService;
     }
 
     @GetMapping
@@ -36,10 +41,42 @@ public class AdminShipmentController {
     }
 
     @GetMapping("/{id}")
-    @PreAuthorize("hasAuthority('SHIPMENTS_READ')")
+    @PreAuthorize("hasAnyAuthority('SHIPMENTS_READ', 'SHIPMENTS_PROCESS')")
     public AdminShipmentDetailDto getShipmentDetail(
             @PathVariable Integer id
     ){
         return adminShipmentService.getShipmentDetail(id);
+    }
+
+    @GetMapping("/packing")
+    @PreAuthorize("hasAuthority('SHIPMENTS_PROCESS')")
+    public List<AdminShipmentListDto> getShipmentsToPack(){
+        return adminShipmentService.getFilteredShipments(null, null, "RELEASED");
+    }
+
+    @GetMapping("/loading")
+    @PreAuthorize("hasAuthority('SHIPMENTS_PROCESS')")
+    public List<AdminShipmentListDto> getShipmentsToLoad(){
+        return adminShipmentService.getFilteredShipments(null, null, "FINISHED");
+    }
+
+    @PostMapping("/{shipmentId}/pallets/{palletId}/pack")
+    @PreAuthorize("hasAuthority('SHIPMENTS_PROCESS')")
+    public ResponseEntity<Void> confirmPalletPacked(
+            @PathVariable Integer shipmentId,
+            @PathVariable Integer palletId
+    ){
+        shipmentProcessingService.confirmPalletPacked(shipmentId, palletId);
+        return ResponseEntity.noContent().build();
+    }
+
+    @PostMapping("/{shipmentId}/pallets/{palletId}/load")
+    @PreAuthorize("hasAuthority('SHIPMENTS_PROCESS')")
+    public ResponseEntity<Void> confirmPalletLoaded(
+            @PathVariable Integer shipmentId,
+            @PathVariable Integer palletId
+    ){
+        shipmentProcessingService.confirmPalletLoaded(shipmentId, palletId);
+        return ResponseEntity.noContent().build();
     }
 }
