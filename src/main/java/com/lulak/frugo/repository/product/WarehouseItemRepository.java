@@ -144,4 +144,14 @@ public interface WarehouseItemRepository extends JpaRepository<WarehouseItem, In
     Optional<WarehouseItem> findByEtiNumberForUpdate(
             @Param("etiNumber") String etiNumber
     );
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+        SELECT wi
+        FROM WarehouseItem wi
+        WHERE wi.id = :id
+    """)
+    Optional<WarehouseItem> findByIdForUpdate(
+            @Param("id") Integer id
+    );
 }
