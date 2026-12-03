@@ -8,6 +8,8 @@ import com.lulak.frugo.model.warehouse.Location;
 import com.lulak.frugo.model.warehouse.Sector;
 import com.lulak.frugo.model.warehouse.SectorType;
 import com.lulak.frugo.model.warehouse.Warehouse;
+import com.lulak.frugo.repository.pallet.PalletRepository;
+import com.lulak.frugo.repository.product.WarehouseItemRepository;
 import com.lulak.frugo.repository.warehouse.LocationRepository;
 import com.lulak.frugo.repository.warehouse.SectorRepository;
 import com.lulak.frugo.repository.warehouse.SectorTypeRepository;
@@ -33,6 +35,8 @@ public class WarehouseCrudService {
     private final SectorRepository sectorRepository;
     private final SectorTypeRepository sectorTypeRepository;
     private final LocationRepository locationRepository;
+    private final PalletRepository palletRepository;
+    private final WarehouseItemRepository warehouseItemRepository;
     private final CurrentEmployeeService currentEmployeeService;
     private final EventLogTrackingService eventLogTrackingService;
 
@@ -41,11 +45,15 @@ public class WarehouseCrudService {
             SectorRepository sectorRepository,
             SectorTypeRepository sectorTypeRepository,
             LocationRepository locationRepository,
+            PalletRepository palletRepository,
+            WarehouseItemRepository warehouseItemRepository,
             CurrentEmployeeService currentEmployeeService, EventLogTrackingService eventLogTrackingService){
         this.warehouseRepository = warehouseRepository;
         this.sectorRepository = sectorRepository;
         this.sectorTypeRepository = sectorTypeRepository;
         this.locationRepository = locationRepository;
+        this.palletRepository = palletRepository;
+        this.warehouseItemRepository = warehouseItemRepository;
         this.currentEmployeeService = currentEmployeeService;
         this.eventLogTrackingService = eventLogTrackingService;
     }
@@ -381,7 +389,8 @@ public class WarehouseCrudService {
                 Map.of(
                         "sectorId", sectorId,
                         "code", dto.getCode(),
-                        "canBeOrdered", dto.isCanBeOrdered()
+                        "canBeOrdered", dto.isCanBeOrdered(),
+                        "terminal", dto.isTerminal()
                 )
         );
 
@@ -393,7 +402,8 @@ public class WarehouseCrudService {
                     Map.of(
                             "sectorId", sectorId,
                             "code", dto.getCode(),
-                            "canBeOrdered", dto.isCanBeOrdered()
+                            "canBeOrdered", dto.isCanBeOrdered(),
+                            "terminal", dto.isTerminal()
                     ),
                     "LOCATION_CREATE_FAILED",
                     () -> {
@@ -439,7 +449,8 @@ public class WarehouseCrudService {
                 Map.of(
                         "locationId", locationId,
                         "code", dto.getCode(),
-                        "canBeOrdered", dto.isCanBeOrdered()
+                        "canBeOrdered", dto.isCanBeOrdered(),
+                        "terminal", dto.isTerminal()
                 )
         );
 
@@ -451,12 +462,22 @@ public class WarehouseCrudService {
                     Map.of(
                             "locationId", locationId,
                             "code", dto.getCode(),
-                            "canBeOrdered", dto.isCanBeOrdered()
+                            "canBeOrdered", dto.isCanBeOrdered(),
+                            "terminal", dto.isTerminal()
                     ),
                     "LOCATION_UPDATE_FAILED",
                     () -> {
                         Location existingLocation = locationRepository.findById(locationId)
                                 .orElseThrow(() -> new RuntimeException("Location not found " + locationId));
+
+                        if (dto.getTerminal() != null
+                                && existingLocation.isTerminal() != dto.isTerminal()
+                                && (palletRepository.existsByLocation_Id(locationId)
+                                || warehouseItemRepository.existsByLocation_Id(locationId))) {
+                            throw new IllegalStateException(
+                                    "Terminal status cannot be changed while the location contains stock"
+                            );
+                        }
 
                         applyLocationData(existingLocation, dto);
 
@@ -504,11 +525,22 @@ public class WarehouseCrudService {
            Location location,
            LocationCreateDto dto
     ){
+        boolean resultingTerminal = dto.getTerminal() == null
+                ? location.isTerminal()
+                : dto.isTerminal();
+        if (resultingTerminal && dto.isCanBeOrdered()) {
+            throw new IllegalArgumentException(
+                    "A terminal location cannot be orderable"
+            );
+        }
         location.setCode(dto.getCode());
         location.setAisle(dto.getAisle());
         location.setRack(dto.getRack());
         location.setLevel(dto.getLevel());
         location.setPosition(dto.getPosition());
         location.setCanBeOrdered(dto.isCanBeOrdered());
+        if (dto.getTerminal() != null) {
+            location.setTerminal(dto.isTerminal());
+        }
     }
 }

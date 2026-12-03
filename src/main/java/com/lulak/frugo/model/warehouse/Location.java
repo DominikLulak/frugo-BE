@@ -36,6 +36,9 @@ public class Location {
     @Column(name = "can_be_ordered", nullable = false)
     private boolean canBeOrdered;
 
+    @Column(name = "is_terminal", nullable = false)
+    private boolean terminal;
+
     public Integer getId(){ return id; }
 
     public Sector getSector(){ return sector; }
@@ -58,4 +61,7 @@ public class Location {
 
     public boolean isCanBeOrdered(){ return canBeOrdered; }
     public void setCanBeOrdered(boolean canBeOrdered){ this.canBeOrdered = canBeOrdered; }
+
+    public boolean isTerminal(){ return terminal; }
+    public void setTerminal(boolean terminal){ this.terminal = terminal; }
 }

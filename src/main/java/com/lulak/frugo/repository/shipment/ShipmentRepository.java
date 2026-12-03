@@ -58,6 +58,16 @@ public interface ShipmentRepository extends JpaRepository<Shipment, Integer> {
     @Query("""
         SELECT s
         FROM Shipment s
+        WHERE s.id = :shipmentId
+    """)
+    Optional<Shipment> findByIdForUpdate(
+            @Param("shipmentId") Integer shipmentId
+    );
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+        SELECT s
+        FROM Shipment s
         WHERE s.order.id = :orderId
     """)
     Optional<Shipment> findByOrderIdForUpdate(

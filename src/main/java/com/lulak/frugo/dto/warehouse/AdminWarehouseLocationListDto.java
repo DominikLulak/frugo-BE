@@ -9,6 +9,7 @@ public class AdminWarehouseLocationListDto {
     private Integer level;
     private Integer position;
     private boolean canBeOrdered;
+    private boolean terminal;
 
     public AdminWarehouseLocationListDto(
             Integer id,
@@ -17,7 +18,8 @@ public class AdminWarehouseLocationListDto {
             Integer rack,
             Integer level,
             Integer position,
-            boolean canBeOrdered
+            boolean canBeOrdered,
+            boolean terminal
     ){
         this.id = id;
         this.code = code;
@@ -26,6 +28,7 @@ public class AdminWarehouseLocationListDto {
         this.level = level;
         this.position = position;
         this.canBeOrdered = canBeOrdered;
+        this.terminal = terminal;
     }
 
     public Integer getId(){ return id; }
@@ -35,4 +38,5 @@ public class AdminWarehouseLocationListDto {
     public Integer getLevel(){ return level; }
     public Integer getPosition(){ return position; }
     public boolean isCanBeOrdered(){ return canBeOrdered; }
+    public boolean isTerminal(){ return terminal; }
 }

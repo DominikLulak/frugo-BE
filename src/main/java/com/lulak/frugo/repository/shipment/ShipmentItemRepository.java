@@ -3,6 +3,8 @@ package com.lulak.frugo.repository.shipment;
 import com.lulak.frugo.dto.shipment.AdminShipmentItemDto;
 import com.lulak.frugo.model.shipment.ShipmentItem;
 import org.springframework.data.jpa.repository.JpaRepository;
+import jakarta.persistence.LockModeType;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -17,10 +19,18 @@ public interface ShipmentItemRepository extends JpaRepository<ShipmentItem, Inte
             si.pallet.id,
             si.pallet.palletNumber,
             si.pallet.closed,
-            si.status.code
+            si.status.code,
+            si.pallet.location.id,
+            si.pallet.location.sector.warehouse.code,
+            si.pallet.location.sector.code,
+            si.pallet.location.code
         )
         FROM ShipmentItem si
         WHERE si.shipment.id = :shipmentId
+        ORDER BY si.pallet.location.sector.warehouse.code,
+                 si.pallet.location.sector.code,
+                 si.pallet.location.code,
+                 si.pallet.palletNumber
     """)
     List<AdminShipmentItemDto> getShipmentPallet(
             @Param("shipmentId")Integer shipmentId
@@ -40,6 +50,19 @@ public interface ShipmentItemRepository extends JpaRepository<ShipmentItem, Inte
     boolean existsByPallet_Id(Integer palletId);
 
     Optional<ShipmentItem> findByPallet_Id(Integer palletId);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+        SELECT si
+        FROM ShipmentItem si
+        JOIN FETCH si.pallet p
+        WHERE si.shipment.id = :shipmentId
+          AND p.id = :palletId
+    """)
+    Optional<ShipmentItem> findByShipmentAndPalletForUpdate(
+            @Param("shipmentId") Integer shipmentId,
+            @Param("palletId") Integer palletId
+    );
 
     List<ShipmentItem> findAllByShipment_Id(Integer shipmentId);
 }

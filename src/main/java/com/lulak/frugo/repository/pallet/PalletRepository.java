@@ -54,6 +54,8 @@ public interface PalletRepository extends JpaRepository<Pallet, Integer> {
 
     List<Pallet> findAllByShipment_IdOrderById(Integer shipmentId);
 
+    boolean existsByLocation_Id(Integer locationId);
+
     List<Pallet> findAllByShipment_IdAndClosedFalseOrderById(Integer shipmentId);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)

@@ -116,6 +116,18 @@ public class PalletMovementService {
 
                 currentPalletLocation = pallet.getLocation();
 
+                if (currentPalletLocation.isTerminal()) {
+                    throw new IllegalStateException(
+                            "Pallet cannot be moved from a terminal location by a normal relocation"
+                    );
+                }
+
+                if (targetLocation.isTerminal()) {
+                    throw new IllegalStateException(
+                            "Pallet cannot be moved to a terminal location by a normal relocation"
+                    );
+                }
+
                 if (currentPalletLocation.getId().equals(targetLocation.getId())) {
                     throw new IllegalStateException(
                             "Pallet is already at the target location"
