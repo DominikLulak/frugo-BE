@@ -29,6 +29,33 @@ public class AdminOrderPickingController {
         return orderPickingService.getReleasedOrder();
     }
 
+    @PostMapping("/{orderId}/claim")
+    @PreAuthorize("hasAuthority('ORDERS_PICK')")
+    public ResponseEntity<Void> claimOrder(
+            @PathVariable Integer orderId
+    ){
+        orderPickingService.claimOrder(orderId);
+        return ResponseEntity.noContent().build();
+    }
+
+    @PostMapping("/{orderId}/claim/heartbeat")
+    @PreAuthorize("hasAuthority('ORDERS_PICK')")
+    public ResponseEntity<Void> renewOrderClaim(
+            @PathVariable Integer orderId
+    ){
+        orderPickingService.renewOrderClaim(orderId);
+        return ResponseEntity.noContent().build();
+    }
+
+    @DeleteMapping("/{orderId}/claim")
+    @PreAuthorize("hasAuthority('ORDERS_PICK')")
+    public ResponseEntity<Void> releaseOrderClaim(
+            @PathVariable Integer orderId
+    ){
+        orderPickingService.releaseOrderClaim(orderId);
+        return ResponseEntity.noContent().build();
+    }
+
     @GetMapping("/{orderId}")
     @PreAuthorize("hasAuthority('ORDERS_PICK')")
     public OrderPickingDetailDto getPickingDetail(

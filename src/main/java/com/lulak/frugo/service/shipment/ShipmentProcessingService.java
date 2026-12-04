@@ -1,5 +1,6 @@
 package com.lulak.frugo.service.shipment;
 
+import com.lulak.frugo.dto.shipment.AdminShipmentListDto;
 import com.lulak.frugo.model.Status;
 import com.lulak.frugo.model.employee.Employee;
 import com.lulak.frugo.model.pallet.Pallet;
@@ -19,13 +20,18 @@ import com.lulak.frugo.service.employee.CurrentEmployeeService;
 import com.lulak.frugo.service.event.EventLogTrackingService;
 import com.lulak.frugo.service.event.StockMovementRecordingService;
 import jakarta.transaction.Transactional;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.web.server.ResponseStatusException;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 
 @Service
 public class ShipmentProcessingService {
+
+    private static final long PROCESSING_CLAIM_MINUTES = 2;
 
     private static final String SHIPMENT_PALLET_PACKED_EVENT = "SHIPMENT_PALLET_PACKED";
     private static final String SHIPMENT_PALLET_LOADED_EVENT = "SHIPMENT_PALLET_LOADED";
@@ -72,10 +78,63 @@ public class ShipmentProcessingService {
     }
 
     @Transactional
+    public List<AdminShipmentListDto> getShipmentsToPack() {
+        return getAvailableShipments("RELEASED");
+    }
+
+    @Transactional
+    public List<AdminShipmentListDto> getShipmentsToLoad() {
+        return getAvailableShipments("FINISHED");
+    }
+
+    @Transactional
+    public void claimPacking(Integer shipmentId) {
+        claimShipment(shipmentId, "RELEASED");
+    }
+
+    @Transactional
+    public void renewPackingClaim(Integer shipmentId) {
+        renewShipmentClaim(shipmentId, "RELEASED");
+    }
+
+    @Transactional
+    public void releasePackingClaim(Integer shipmentId) {
+        releaseShipmentClaim(shipmentId);
+    }
+
+    @Transactional
+    public void claimLoading(Integer shipmentId) {
+        claimShipment(shipmentId, "FINISHED");
+    }
+
+    @Transactional
+    public void renewLoadingClaim(Integer shipmentId) {
+        renewShipmentClaim(shipmentId, "FINISHED");
+    }
+
+    @Transactional
+    public void releaseLoadingClaim(Integer shipmentId) {
+        releaseShipmentClaim(shipmentId);
+    }
+
+    @Transactional
+    public void requirePackingClaim(Integer shipmentId) {
+        Shipment shipment = getShipmentForUpdate(shipmentId);
+        requireProcessingClaim(shipment, "RELEASED");
+    }
+
+    @Transactional
+    public void requireLoadingClaim(Integer shipmentId) {
+        Shipment shipment = getShipmentForUpdate(shipmentId);
+        requireProcessingClaim(shipment, "FINISHED");
+    }
+
+    @Transactional
     public void confirmPalletPacked(Integer shipmentId, Integer palletId) {
         Shipment shipment = shipmentRepository.findByIdForUpdate(shipmentId)
                 .orElseThrow(() -> new IllegalArgumentException("Shipment not found " + shipmentId));
         Employee employee = currentEmployeeService.getCurrentEmployee();
+        requireProcessingClaim(shipment, "RELEASED", employee);
 
         Long eventId = eventLogTrackingService.startEvent(
                 SHIPMENT_PALLET_PACKED_EVENT,
@@ -124,6 +183,7 @@ public class ShipmentProcessingService {
                                 .allMatch(shipmentItem -> "FINISHED".equals(shipmentItem.getStatus().getCode()));
                         if (allPacked) {
                             shipment.setStatus(finished);
+                            clearProcessingClaim(shipment);
                             shipmentRepository.save(shipment);
                             trackShipmentAggregateEvent(
                                     SHIPMENT_PACKING_COMPLETED_EVENT,
@@ -147,6 +207,7 @@ public class ShipmentProcessingService {
         Shipment shipment = shipmentRepository.findByIdForUpdate(shipmentId)
                 .orElseThrow(() -> new IllegalArgumentException("Shipment not found " + shipmentId));
         Employee employee = currentEmployeeService.getCurrentEmployee();
+        requireProcessingClaim(shipment, "FINISHED", employee);
         Long eventId = eventLogTrackingService.startEvent(
                 SHIPMENT_PALLET_LOADED_EVENT,
                 employee,
@@ -243,6 +304,7 @@ public class ShipmentProcessingService {
                                 .allMatch(shipmentItem -> "COMPLETED".equals(shipmentItem.getStatus().getCode()));
                         if (allLoaded) {
                             shipment.setStatus(completed);
+                            clearProcessingClaim(shipment);
                             shipmentRepository.save(shipment);
                             trackShipmentAggregateEvent(
                                     SHIPMENT_COMPLETED_EVENT,
@@ -267,6 +329,99 @@ public class ShipmentProcessingService {
                     "Shipment must be in " + requiredCode + " status"
             );
         }
+    }
+
+    private List<AdminShipmentListDto> getAvailableShipments(String statusCode) {
+        Integer employeeId = currentEmployeeService.getCurrentEmployeeId();
+        return shipmentRepository.findAvailableForProcessing(
+                statusCode,
+                employeeId,
+                LocalDateTime.now()
+        );
+    }
+
+    private void claimShipment(Integer shipmentId, String requiredStatus) {
+        Shipment shipment = getShipmentForUpdate(shipmentId);
+        requireShipmentStatus(shipment, requiredStatus);
+
+        Employee employee = currentEmployeeService.getCurrentEmployee();
+        LocalDateTime now = LocalDateTime.now();
+        Employee currentOwner = shipment.getProcessingEmployee();
+        LocalDateTime currentExpiry = shipment.getProcessingLockExpiresAt();
+
+        boolean heldByOtherEmployee = currentOwner != null
+                && currentExpiry != null
+                && currentExpiry.isAfter(now)
+                && !currentOwner.getId().equals(employee.getId());
+
+        if (heldByOtherEmployee) {
+            throw processingClaimConflict();
+        }
+
+        shipment.setProcessingEmployee(employee);
+        shipment.setProcessingLockExpiresAt(now.plusMinutes(PROCESSING_CLAIM_MINUTES));
+        shipmentRepository.save(shipment);
+    }
+
+    private void renewShipmentClaim(Integer shipmentId, String requiredStatus) {
+        Shipment shipment = getShipmentForUpdate(shipmentId);
+        requireProcessingClaim(shipment, requiredStatus);
+    }
+
+    private void releaseShipmentClaim(Integer shipmentId) {
+        Shipment shipment = shipmentRepository.findByIdForUpdate(shipmentId).orElse(null);
+        if (shipment == null) {
+            return;
+        }
+
+        Integer employeeId = currentEmployeeService.getCurrentEmployeeId();
+        if (shipment.getProcessingEmployee() != null
+                && shipment.getProcessingEmployee().getId().equals(employeeId)) {
+            clearProcessingClaim(shipment);
+            shipmentRepository.save(shipment);
+        }
+    }
+
+    private Shipment requireProcessingClaim(Shipment shipment, String requiredStatus) {
+        requireShipmentStatus(shipment, requiredStatus);
+        Employee employee = currentEmployeeService.getCurrentEmployee();
+        return requireProcessingClaim(shipment, requiredStatus, employee);
+    }
+
+    private Shipment requireProcessingClaim(
+            Shipment shipment,
+            String requiredStatus,
+            Employee employee
+    ) {
+        requireShipmentStatus(shipment, requiredStatus);
+        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime expiresAt = shipment.getProcessingLockExpiresAt();
+        if (shipment.getProcessingEmployee() == null
+                || !shipment.getProcessingEmployee().getId().equals(employee.getId())
+                || expiresAt == null
+                || !expiresAt.isAfter(now)) {
+            throw processingClaimConflict();
+        }
+
+        shipment.setProcessingLockExpiresAt(now.plusMinutes(PROCESSING_CLAIM_MINUTES));
+        return shipmentRepository.save(shipment);
+    }
+
+    private Shipment getShipmentForUpdate(Integer shipmentId) {
+        return shipmentRepository.findByIdForUpdate(shipmentId)
+                .orElseThrow(() -> new IllegalArgumentException("Shipment not found " + shipmentId));
+    }
+
+    private void clearProcessingClaim(Shipment shipment) {
+        shipment.setProcessingEmployee(null);
+        shipment.setProcessingLockExpiresAt(null);
+    }
+
+    private ResponseStatusException processingClaimConflict() {
+        return new ResponseStatusException(
+                HttpStatus.CONFLICT,
+                "Shipment is claimed by another employee or the processing claim has expired"
+        );
     }
 
     private void requireShipmentItemStatus(ShipmentItem item, String requiredCode) {

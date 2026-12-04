@@ -10,6 +10,7 @@ import org.springframework.data.repository.query.Param;
 
 import java.util.List;
 import java.util.Optional;
+import java.time.LocalDateTime;
 
 public interface OrderRepository extends JpaRepository<Order, Integer> {
 
@@ -58,7 +59,23 @@ public interface OrderRepository extends JpaRepository<Order, Integer> {
 
     boolean existsByCustomerId(Integer customerId);
 
-    List<Order> findAllByStatus_CodeOrderByCreatedAtAsc(String statusCode);
+    @Query("""
+        SELECT o
+        FROM Order o
+        WHERE o.status.code = :statusCode
+          AND (
+                o.pickingEmployee IS NULL
+                OR o.pickingLockExpiresAt IS NULL
+                OR o.pickingLockExpiresAt <= :now
+                OR o.pickingEmployee.id = :employeeId
+          )
+        ORDER BY o.createdAt ASC
+    """)
+    List<Order> findAvailableForPicking(
+            @Param("statusCode") String statusCode,
+            @Param("employeeId") Integer employeeId,
+            @Param("now") LocalDateTime now
+    );
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("""

@@ -51,13 +51,85 @@ public class AdminShipmentController {
     @GetMapping("/packing")
     @PreAuthorize("hasAuthority('SHIPMENTS_PROCESS')")
     public List<AdminShipmentListDto> getShipmentsToPack(){
-        return adminShipmentService.getFilteredShipments(null, null, "RELEASED");
+        return shipmentProcessingService.getShipmentsToPack();
     }
 
     @GetMapping("/loading")
     @PreAuthorize("hasAuthority('SHIPMENTS_PROCESS')")
     public List<AdminShipmentListDto> getShipmentsToLoad(){
-        return adminShipmentService.getFilteredShipments(null, null, "FINISHED");
+        return shipmentProcessingService.getShipmentsToLoad();
+    }
+
+    @GetMapping("/packing/{shipmentId}")
+    @PreAuthorize("hasAuthority('SHIPMENTS_PROCESS')")
+    public AdminShipmentDetailDto getPackingDetail(
+            @PathVariable Integer shipmentId
+    ){
+        shipmentProcessingService.requirePackingClaim(shipmentId);
+        return adminShipmentService.getShipmentDetail(shipmentId);
+    }
+
+    @GetMapping("/loading/{shipmentId}")
+    @PreAuthorize("hasAuthority('SHIPMENTS_PROCESS')")
+    public AdminShipmentDetailDto getLoadingDetail(
+            @PathVariable Integer shipmentId
+    ){
+        shipmentProcessingService.requireLoadingClaim(shipmentId);
+        return adminShipmentService.getShipmentDetail(shipmentId);
+    }
+
+    @PostMapping("/packing/{shipmentId}/claim")
+    @PreAuthorize("hasAuthority('SHIPMENTS_PROCESS')")
+    public ResponseEntity<Void> claimPacking(
+            @PathVariable Integer shipmentId
+    ){
+        shipmentProcessingService.claimPacking(shipmentId);
+        return ResponseEntity.noContent().build();
+    }
+
+    @PostMapping("/packing/{shipmentId}/claim/heartbeat")
+    @PreAuthorize("hasAuthority('SHIPMENTS_PROCESS')")
+    public ResponseEntity<Void> renewPackingClaim(
+            @PathVariable Integer shipmentId
+    ){
+        shipmentProcessingService.renewPackingClaim(shipmentId);
+        return ResponseEntity.noContent().build();
+    }
+
+    @DeleteMapping("/packing/{shipmentId}/claim")
+    @PreAuthorize("hasAuthority('SHIPMENTS_PROCESS')")
+    public ResponseEntity<Void> releasePackingClaim(
+            @PathVariable Integer shipmentId
+    ){
+        shipmentProcessingService.releasePackingClaim(shipmentId);
+        return ResponseEntity.noContent().build();
+    }
+
+    @PostMapping("/loading/{shipmentId}/claim")
+    @PreAuthorize("hasAuthority('SHIPMENTS_PROCESS')")
+    public ResponseEntity<Void> claimLoading(
+            @PathVariable Integer shipmentId
+    ){
+        shipmentProcessingService.claimLoading(shipmentId);
+        return ResponseEntity.noContent().build();
+    }
+
+    @PostMapping("/loading/{shipmentId}/claim/heartbeat")
+    @PreAuthorize("hasAuthority('SHIPMENTS_PROCESS')")
+    public ResponseEntity<Void> renewLoadingClaim(
+            @PathVariable Integer shipmentId
+    ){
+        shipmentProcessingService.renewLoadingClaim(shipmentId);
+        return ResponseEntity.noContent().build();
+    }
+
+    @DeleteMapping("/loading/{shipmentId}/claim")
+    @PreAuthorize("hasAuthority('SHIPMENTS_PROCESS')")
+    public ResponseEntity<Void> releaseLoadingClaim(
+            @PathVariable Integer shipmentId
+    ){
+        shipmentProcessingService.releaseLoadingClaim(shipmentId);
+        return ResponseEntity.noContent().build();
     }
 
     @PostMapping("/{shipmentId}/pallets/{palletId}/pack")
