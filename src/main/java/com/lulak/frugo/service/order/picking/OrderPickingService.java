@@ -25,8 +25,11 @@ import com.lulak.frugo.service.label.EtiNumberService;
 import com.lulak.frugo.service.order.OrderStatusHistoryService;
 import com.lulak.frugo.service.shipment.OrderShipmentLifecycleService;
 import jakarta.transaction.Transactional;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.web.server.ResponseStatusException;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 
@@ -35,6 +38,7 @@ public class OrderPickingService {
 
     private static final String RELEASED = "RELEASED";
     private static final String FINISHED = "FINISHED";
+    private static final long PICKING_CLAIM_MINUTES = 2;
 
     private static final String PICKING_LOCATION_CODE = "VYSKL";
     private static final String PICKING_SECTOR_CODE = "SPEC";
@@ -78,8 +82,10 @@ public class OrderPickingService {
 
     @Transactional
     public List<PickingOrderListDto> getReleasedOrder(){
+        Integer employeeId = currentEmployeeService.getCurrentEmployeeId();
+        LocalDateTime now = LocalDateTime.now();
         return orderRepository
-                .findAllByStatus_CodeOrderByCreatedAtAsc(RELEASED)
+                .findAvailableForPicking(RELEASED, employeeId, now)
                 .stream()
                 .map(order -> {
                     List<OrderItem> items = orderItemRepository.findAllByOrderId(order.getId());
@@ -104,6 +110,67 @@ public class OrderPickingService {
                     );
                 })
                 .toList();
+    }
+
+    @Transactional
+    public void claimOrder(Integer orderId){
+        Order order = orderRepository.findByIdForUpdate(orderId)
+                .orElseThrow(() -> new IllegalArgumentException("Order not found " + orderId));
+        requireReleasedOrder(order);
+
+        Employee employee = currentEmployeeService.getCurrentEmployee();
+        LocalDateTime now = LocalDateTime.now();
+        Employee currentOwner = order.getPickingEmployee();
+        LocalDateTime currentExpiry = order.getPickingLockExpiresAt();
+
+        boolean heldByOtherEmployee = currentOwner != null
+                && currentExpiry != null
+                && currentExpiry.isAfter(now)
+                && !currentOwner.getId().equals(employee.getId());
+
+        if (heldByOtherEmployee) {
+            throw orderClaimConflict();
+        }
+
+        order.setPickingEmployee(employee);
+        order.setPickingLockExpiresAt(now.plusMinutes(PICKING_CLAIM_MINUTES));
+        orderRepository.save(order);
+    }
+
+    @Transactional
+    public void renewOrderClaim(Integer orderId){
+        Order order = orderRepository.findByIdForUpdate(orderId)
+                .orElseThrow(() -> new IllegalArgumentException("Order not found " + orderId));
+        requireReleasedOrder(order);
+
+        Employee employee = currentEmployeeService.getCurrentEmployee();
+        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime currentExpiry = order.getPickingLockExpiresAt();
+
+        if (order.getPickingEmployee() == null
+                || !order.getPickingEmployee().getId().equals(employee.getId())
+                || currentExpiry == null
+                || !currentExpiry.isAfter(now)) {
+            throw orderClaimConflict();
+        }
+
+        order.setPickingLockExpiresAt(now.plusMinutes(PICKING_CLAIM_MINUTES));
+        orderRepository.save(order);
+    }
+
+    @Transactional
+    public void releaseOrderClaim(Integer orderId){
+        Order order = orderRepository.findByIdForUpdate(orderId).orElse(null);
+        if (order == null) {
+            return;
+        }
+
+        Integer employeeId = currentEmployeeService.getCurrentEmployeeId();
+        if (order.getPickingEmployee() != null
+                && order.getPickingEmployee().getId().equals(employeeId)) {
+            clearOrderClaim(order);
+            orderRepository.save(order);
+        }
     }
 
     @Transactional
@@ -476,6 +543,7 @@ public class OrderPickingService {
                                 ));
 
                         order.setStatus(finishedStatus);
+                        clearOrderClaim(order);
                         orderRepository.save(order);
 
                         orderStatusHistoryService.recordStatusChange(
@@ -510,17 +578,11 @@ public class OrderPickingService {
     }
 
     private Order getReleasedOrder(Integer orderId){
-        Order order = orderRepository.findById(orderId)
+        Order order = orderRepository.findByIdForUpdate(orderId)
                 .orElseThrow(() -> new IllegalArgumentException(
                         "Order not found " + orderId
                 ));
-        if(!RELEASED.equals(order.getStatus().getCode())){
-            throw new IllegalStateException(
-                    "Picking is only available for RELEASED orders"
-            );
-        }
-
-        return order;
+        return requirePickingClaim(order);
     }
 
     private Order getReleasedOrderForUpdate(Integer orderId){
@@ -529,13 +591,44 @@ public class OrderPickingService {
                         "Order not found " + orderId
                 ));
 
-        if(!RELEASED.equals(order.getStatus().getCode())){
+        return requirePickingClaim(order);
+    }
+
+    private Order requirePickingClaim(Order order){
+        requireReleasedOrder(order);
+        Employee employee = currentEmployeeService.getCurrentEmployee();
+        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime currentExpiry = order.getPickingLockExpiresAt();
+
+        if (order.getPickingEmployee() == null
+                || !order.getPickingEmployee().getId().equals(employee.getId())
+                || currentExpiry == null
+                || !currentExpiry.isAfter(now)) {
+            throw orderClaimConflict();
+        }
+
+        order.setPickingLockExpiresAt(now.plusMinutes(PICKING_CLAIM_MINUTES));
+        return orderRepository.save(order);
+    }
+
+    private void requireReleasedOrder(Order order){
+        if (!RELEASED.equals(order.getStatus().getCode())) {
             throw new IllegalStateException(
                     "Picking is only available for RELEASED orders"
             );
         }
+    }
 
-        return order;
+    private void clearOrderClaim(Order order){
+        order.setPickingEmployee(null);
+        order.setPickingLockExpiresAt(null);
+    }
+
+    private ResponseStatusException orderClaimConflict(){
+        return new ResponseStatusException(
+                HttpStatus.CONFLICT,
+                "Order is claimed by another employee or the picking claim has expired"
+        );
     }
 
     private Shipment getShipmentForOrder(Integer orderId){
