@@ -43,7 +43,8 @@ public class AdminWarehouseItemController {
             @RequestParam(required = false) String category,
             @RequestParam(required = false) String productType,
             @RequestParam(required = false) String etiNumber,
-            @RequestParam(required = false) String warehouseCode
+            @RequestParam(required = false) String warehouseCode,
+            @RequestParam(required = false) Boolean isTerminal
     ){
         return adminWarehouseItemService.getFilteredWarehouseItems(
                 productCode,
@@ -51,7 +52,8 @@ public class AdminWarehouseItemController {
                 category,
                 productType,
                 etiNumber,
-                warehouseCode
+                warehouseCode,
+                isTerminal
         );
     }
 

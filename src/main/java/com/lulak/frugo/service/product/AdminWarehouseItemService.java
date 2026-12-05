@@ -25,7 +25,8 @@ public class AdminWarehouseItemService {
             String name,
             String productCode,
             String etiNumber,
-            String warehouseCode
+            String warehouseCode,
+            Boolean isTerminal
     ){
         return warehouseItemRepository.getFilteredWarehouseItems(
                 productCode,
@@ -33,7 +34,8 @@ public class AdminWarehouseItemService {
                 category,
                 productType,
                 etiNumber,
-                warehouseCode
+                warehouseCode,
+                isTerminal
         );
     }
 
