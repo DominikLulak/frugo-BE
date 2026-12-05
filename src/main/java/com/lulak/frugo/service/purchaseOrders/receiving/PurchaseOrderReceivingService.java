@@ -17,7 +17,7 @@ import java.util.*;
 @Service
 public class PurchaseOrderReceivingService {
 
-    private static final String EVENT_CODE = "PURCHASE_ORDER_RECEIVING_STARTED";
+    private static final String EVENT_CODE = "PURCHASE_ORDER_RECEIVED";
 
     private final PurchaseOrderReceivingItemService receivingItemService;
     private final EventLogTrackingService eventLogTrackingService;
@@ -44,11 +44,17 @@ public class PurchaseOrderReceivingService {
                 EVENT_CODE,
                 employee,
                 dto.getPurchaseOrderId().toString(),
-                "Receiving purchase order",
+                "Receive materials for purchase order",
                 Map.of(
                         "purchaseOrderId", dto.getPurchaseOrderId(),
                         "itemsCount", dto.getItems().size()
                 )
+        );
+
+        eventLogTrackingService.addEntity(
+                eventLogId,
+                "PURCHASE_ORDER",
+                dto.getPurchaseOrderId()
         );
 
         int successfulItems = 0;

@@ -35,6 +35,7 @@ public interface PalletRepository extends JpaRepository<Pallet, Integer> {
             :isClosed IS NULL 
             OR p.closed = :isClosed
         )
+        ORDER BY p.id
     """)
     List<AdminPalletListDto> getFilteredPallets(
             @Param("palletNumber") String palletNumber,
