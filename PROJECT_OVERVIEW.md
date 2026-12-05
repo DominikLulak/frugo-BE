@@ -1,57 +1,41 @@
-# Frugo backend
+# Frugo backend – přehled projektu
 
 ## Účel
 
-Backend systému Frugo pro správu skladu a návazných provozních procesů. Poskytuje REST API pro backoffice a vybrané funkce zákaznického obchodu. Doménové oblasti zahrnují produkty a skladové položky, sklady a lokace, palety, objednávky a expedice, nákupní objednávky a příjem zboží, zákazníky, dodavatele, zaměstnance a číselníky. Změny skladu a stavů se zaznamenávají prostřednictvím pohybů, event logu a historie stavů.
+Spring Boot REST API pro interní backoffice Frugo a vybrané zákaznické funkce. Backend obsluhuje skladové zásoby, lokace a palety, objednávky a zásilky, nákupní objednávky a příjem, produkty, zákazníky, dodavatele, zaměstnance a řízení přístupu. Změny důležité pro provoz se evidují pohyby zásob, historií stavů a event logem.
 
 ## Technologie
 
-- Java 17 a Spring Boot (verze parentu je definována v `pom.xml`).
-- Spring Web, Spring Data JPA, Spring Security a Flyway.
-- PostgreSQL jako provozní databáze; lokální kontejner je definován v `compose.yaml`.
-- JWT (jjwt) pro bezstavové přihlášení a autorizaci, BCrypt pro hesla.
-- Thymeleaf šablony a OpenHTMLtoPDF pro generování PDF; ZXing pro QR/čárové kódy.
-- Maven Wrapper (`mvnw` / `mvnw.cmd`) pro sestavení a spuštění.
+- Java 17+, Spring Boot 4, Maven Wrapper
+- Spring Web, Spring Data JPA, Spring Security
+- PostgreSQL 17
+- JWT a BCrypt
+- Thymeleaf, OpenHTMLtoPDF a ZXing pro PDF a QR kódy
 
-## Struktura zdrojů
+## Struktura
 
-- `src/main/java/com/lulak/frugo/controller`: HTTP rozhraní rozdělené na `admin`, `auth` a `shop`.
-- `service`: aplikační logika a transakční operace; například skladové přesuny/rozdělení, příjem nákupní objednávky a evidence událostí.
-- `model`: JPA entity podle doménových oblastí.
-- `repository`: Spring Data přístup k datům.
-- `dto`: vstupní a výstupní kontrakty API.
-- `security`: konfigurace Spring Security, JWT filtr a práce s tokeny/hesly.
-- `src/main/resources/db/migration`: verzované SQL migrace Flyway (aktuálně V1–V14).
-- `src/main/resources/templates`: HTML šablony PDF dokumentů; `fonts` a `static` obsahují podpůrné zdroje.
-- `src/test`: testy a testovací konfigurace.
+- `controller` – REST endpointy rozdělené na `admin`, `auth` a `shop`
+- `service` – doménová logika, CRUD a skladové transakce
+- `model` – JPA entity
+- `repository` – přístup k PostgreSQL
+- `dto` – API vstupy a výstupy
+- `security` – autentizace JWT a zabezpečení
+- `src/main/resources/templates` – HTML šablony PDF
+- `database` – čisté vstupní skripty `01_schema.sql` a `02_seed.sql`
+- `src/main/resources/db/migration` – historické Flyway migrace
+
+## Databáze
+
+Lokální PostgreSQL 17 spouští `compose.yaml`. Profil `dev` se připojuje k `frugo`, profil `prod` k `frugo_prod`. V těchto profilech je Flyway vypnutý a schéma se vytváří/aktualizuje řízenými SQL soubory. Hibernate používá `ddl-auto=validate`, tedy ověřuje kompatibilitu entit se schématem. Profil `test` má vlastní konfiguraci.
+
+Podrobné příkazy pro vytvoření databáze a spuštění jsou v [README.md](README.md).
 
 ## API a zabezpečení
 
-- Přihlášení je dostupné na `POST /api/auth/login`. Úspěšná odpověď obsahuje JWT, role, oprávnění a uživatelské jméno.
-- Administrátorské endpointy jsou pod `/api/admin/**`; obchodní endpointy pod `/api/shop/**`.
-- Zabezpečení je bezstavové. Ostatní požadavky než `/api/auth/**` vyžadují autentizaci přes Bearer token. Oprávnění jsou součástí JWT; v controllerech a službách se může uplatňovat také metodová autorizace.
-- CORS ve `SecurityConfig` povoluje vývojový origin `http://localhost:5173`.
-- Výběr endpointů lze mapovat podle controllerů v `controller/admin`, `controller/shop` a `controller/auth`.
+- `POST /api/auth/login` vydá JWT spolu s rolemi a oprávněními.
+- `/api/admin/**` obsluhuje backoffice; `/api/shop/**` poskytuje vybrané zákaznické funkce.
+- Požadavky jsou zabezpečeny JWT a backendovými oprávněními. CORS pro lokální frontend povoluje `http://localhost:5173`.
 
-## Databáze a lokální spuštění
+## Testování
 
-Konfigurace v `src/main/resources/application.properties` očekává PostgreSQL na `localhost:5432`, databázi `frugo` a uživatele `frugo`. Stejné vývojové hodnoty nastavuje `compose.yaml`.
-
-```powershell
-docker compose up -d postgres
-./mvnw spring-boot:run
-```
-
-Ve Windows lze použít `mvnw.cmd spring-boot:run`. Flyway aplikuje migrace při startu a Hibernate schéma validuje (`ddl-auto=validate`). Pro testy existuje `src/test/resources/application-test.properties`, který používá databázi `frugo_test`; konkrétní testovací příkaz a požadavky závisí na dostupné testovací databázi.
-
-## Konfigurace a provozní poznámky
-
-- Připojení k databázi je nyní uvedeno přímo v `application.properties`. Před nasazením je vhodné hodnoty přesunout do proměnných prostředí nebo externí konfigurace.
-- `JwtSecurity` obsahuje pevně zapsaný tajný klíč. Pro jiné než lokální prostředí musí být nahrazen bezpečně spravovaným tajemstvím.
-- `spring.jpa.show-sql=true` vypisuje SQL dotazy; může vytvářet nadměrné logy.
-- Migrace V3 a další obsahují vývojová/demonstrační data. Před použitím databáze mimo lokální vývoj je potřeba ověřit, které seed migrace jsou vhodné.
-- Datový adresář `data/` obsahuje lokální soubory H2, ale současná hlavní konfigurace aplikace cílí na PostgreSQL.
-
-## Testy a stav repozitáře
-
-Testy jsou pod `src/test/java` a používají Spring Boot Test. V pracovním stromu jsou navíc necommitnuté soubory pod `src/test/java/com/lulak/frugo/service/` a `src/test/resources/`; zachovejte je při práci. Tento přehled vychází ze zdrojů a konfigurace, nikoli z provedeného buildu.
+Backend obsahuje Spring Boot testy. Spustit lze `./mvnw test` (ve Windows `mvnw.cmd test`). Tento přehled popisuje strukturu zdrojů; sestavení ani testy nebyly při jeho aktualizaci spuštěny.
