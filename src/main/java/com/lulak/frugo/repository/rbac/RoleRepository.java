@@ -9,6 +9,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import java.util.List;
+import java.util.Optional;
 
 public interface RoleRepository extends JpaRepository<Role, Integer> {
 
@@ -65,4 +66,6 @@ public interface RoleRepository extends JpaRepository<Role, Integer> {
 
     boolean existsByCodeAndIdNot(String code, Integer roleId);
     boolean existsByNameAndIdNot(String name, Integer roleId);
+
+    Optional<Role> findByCode(String code);
 }

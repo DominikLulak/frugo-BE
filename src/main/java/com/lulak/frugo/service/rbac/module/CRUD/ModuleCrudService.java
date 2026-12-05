@@ -2,11 +2,13 @@ package com.lulak.frugo.service.rbac.module.CRUD;
 
 import com.lulak.frugo.dto.rbac.CRUD.ModuleCreateDto;
 import com.lulak.frugo.dto.rbac.CRUD.PermissionCreateDto;
-import com.lulak.frugo.model.auth.Permission;
+import com.lulak.frugo.model.auth.*;
+import com.lulak.frugo.model.auth.Module;
 import com.lulak.frugo.model.employee.Employee;
 import com.lulak.frugo.repository.rbac.ModuleRepository;
-import com.lulak.frugo.model.auth.Module;
 import com.lulak.frugo.repository.rbac.PermissionRepository;
+import com.lulak.frugo.repository.rbac.RolePermissionRepository;
+import com.lulak.frugo.repository.rbac.RoleRepository;
 import com.lulak.frugo.service.employee.CurrentEmployeeService;
 import com.lulak.frugo.service.event.EventLogTrackingService;
 import jakarta.transaction.Transactional;
@@ -26,15 +28,23 @@ public class ModuleCrudService {
     private final PermissionRepository permissionRepository;
     private final CurrentEmployeeService currentEmployeeService;
     private final EventLogTrackingService eventLogTrackingService;
+    private final RoleRepository roleRepository;
+    private final RolePermissionRepository rolePermissionRepository;
 
     public ModuleCrudService(
             ModuleRepository moduleRepository,
             PermissionRepository permissionRepository,
-            CurrentEmployeeService currentEmployeeService, EventLogTrackingService eventLogTrackingService){
+            CurrentEmployeeService currentEmployeeService,
+            EventLogTrackingService eventLogTrackingService,
+            RoleRepository roleRepository,
+            RolePermissionRepository rolePermissionRepository
+    ){
         this.moduleRepository = moduleRepository;
         this.permissionRepository = permissionRepository;
         this.currentEmployeeService = currentEmployeeService;
         this.eventLogTrackingService = eventLogTrackingService;
+        this.roleRepository = roleRepository;
+        this.rolePermissionRepository = rolePermissionRepository;
     }
 
     @Transactional
@@ -242,10 +252,17 @@ public class ModuleCrudService {
 
                         newPermission = permissionRepository.save(newPermission);
 
+                        Role godRole = assignPermissionToGodRole(newPermission);
+
                         eventLogTrackingService.addEntity(
                                 eventLogId,
                                 "PERMISSION",
                                 newPermission.getId()
+                        );
+                        eventLogTrackingService.addEntity(
+                                eventLogId,
+                                "ROLE",
+                                godRole.getId()
                         );
 
                         return newPermission;
@@ -356,5 +373,28 @@ public class ModuleCrudService {
         permission.setCode(dto.getPermissionCode());
         permission.setName(dto.getPermissionName());
         permission.setDescription(dto.getPermissionDescription());
+    }
+
+    private Role assignPermissionToGodRole(Permission permission){
+        Role godRole = roleRepository.findByCode("GOD")
+                .orElseThrow(() -> new IllegalStateException(
+                        "GOD role is not initialized"
+                ));
+
+        if(!rolePermissionRepository.existsByRole_IdAndPermission_Id(
+                godRole.getId(),
+                permission.getId()
+        )){
+            RolePermission assignment = new RolePermission();
+            assignment.setId(new RolePermissionId(
+                    godRole.getId(),
+                    permission.getId()
+            ));
+            assignment.setRole(godRole);
+            assignment.setPermission(permission);
+
+            rolePermissionRepository.save(assignment);
+        }
+        return godRole;
     }
 }
