@@ -30,7 +30,8 @@ public interface WarehouseItemRepository extends JpaRepository<WarehouseItem, In
             (w.quantity - w.allocatedQuantity),
             w.expirationDate,
             wh.code,
-            l.code
+            l.code,
+            l.terminal
         )
         FROM WarehouseItem w
         JOIN w.product p
@@ -67,6 +68,10 @@ public interface WarehouseItemRepository extends JpaRepository<WarehouseItem, In
             COALESCE(:warehouseCode, '') = ''
             OR wh.code LIKE CONCAT('%', :warehouseCode, '%') 
         )
+        AND(
+            :isTerminal IS NULL
+            OR l.terminal = :isTerminal    
+        )
         ORDER BY w.id
     """)
     List<AdminWarehouseItemListDto> getFilteredWarehouseItems(
@@ -75,7 +80,8 @@ public interface WarehouseItemRepository extends JpaRepository<WarehouseItem, In
             @Param("category") String category,
             @Param("productType") String productType,
             @Param("etiNumber") String etiNumber,
-            @Param("warehouseCode") String warehouseCode
+            @Param("warehouseCode") String warehouseCode,
+            @Param("isTerminal") Boolean isTerminal
     );
 
     @Query("""
@@ -98,7 +104,8 @@ public interface WarehouseItemRepository extends JpaRepository<WarehouseItem, In
             w.receivedAt,
             w.expirationDate,
             wh.code,
-            l.code
+            l.code,
+            l.terminal
         )
         FROM WarehouseItem w
         JOIN w.product p

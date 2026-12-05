@@ -32,6 +32,7 @@ public class AdminWarehouseItemDetailDto {
 
     private String warehouseCode;
     private String locationCode;
+    private boolean terminal;
 
     public AdminWarehouseItemDetailDto(
             Integer id,
@@ -52,7 +53,8 @@ public class AdminWarehouseItemDetailDto {
             LocalDateTime receivedAt,
             LocalDate expirationDate,
             String warehouseCode,
-            String locationCode
+            String locationCode,
+            boolean terminal
     ){
         this.id = id;
         this.categoryCode = categoryCode;
@@ -73,6 +75,7 @@ public class AdminWarehouseItemDetailDto {
         this.expirationDate = expirationDate;
         this.warehouseCode = warehouseCode;
         this.locationCode = locationCode;
+        this.terminal = terminal;
     }
 
     public Integer getId(){ return id; }
@@ -94,4 +97,5 @@ public class AdminWarehouseItemDetailDto {
     public LocalDate getExpirationDate(){ return expirationDate; }
     public String getWarehouseCode(){ return warehouseCode; }
     public String getLocationCode(){ return locationCode; }
+    public boolean isTerminal(){ return terminal; }
 }
