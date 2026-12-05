@@ -19,6 +19,7 @@ public interface OrderItemRepository extends JpaRepository<OrderItem, Integer> {
             oi.id,
             wi.product.id,
             wi.id,
+            wi.product.productCode,
             oi.order.orderNumber,
             wi.product.productType.category.code,
             wi.product.productType.name,

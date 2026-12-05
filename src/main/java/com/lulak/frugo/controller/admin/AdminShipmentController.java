@@ -3,12 +3,18 @@ package com.lulak.frugo.controller.admin;
 import com.lulak.frugo.dto.shipment.AdminShipmentDetailDto;
 import com.lulak.frugo.dto.shipment.AdminShipmentListDto;
 import com.lulak.frugo.service.shipment.AdminShipmentService;
+import com.lulak.frugo.service.shipment.ShipmentPdfService;
 import com.lulak.frugo.service.shipment.ShipmentProcessingService;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
+import java.nio.charset.StandardCharsets;
 
 @RestController
 @RequestMapping("/api/admin/shipments")
@@ -17,13 +23,16 @@ public class AdminShipmentController {
 
     private final AdminShipmentService adminShipmentService;
     private final ShipmentProcessingService shipmentProcessingService;
+    private final ShipmentPdfService shipmentPdfService;
 
     public AdminShipmentController(
             AdminShipmentService adminShipmentService,
-            ShipmentProcessingService shipmentProcessingService
+            ShipmentProcessingService shipmentProcessingService,
+            ShipmentPdfService shipmentPdfService
     ){
         this.adminShipmentService = adminShipmentService;
         this.shipmentProcessingService = shipmentProcessingService;
+        this.shipmentPdfService = shipmentPdfService;
     }
 
     @GetMapping
@@ -46,6 +55,20 @@ public class AdminShipmentController {
             @PathVariable Integer id
     ){
         return adminShipmentService.getShipmentDetail(id);
+    }
+
+    @GetMapping("/{id}/pdf")
+    @PreAuthorize("hasAuthority('SHIPMENTS_READ')")
+    public ResponseEntity<byte[]> generateShipmentPdf(
+            @PathVariable Integer id
+    ){
+        byte[] pdf = shipmentPdfService.generateShipmentPdf(id);
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.APPLICATION_PDF);
+        headers.setContentDisposition(ContentDisposition.attachment()
+                .filename("shipment-" + id + ".pdf", StandardCharsets.UTF_8)
+                .build());
+        return new ResponseEntity<>(pdf, headers, HttpStatus.OK);
     }
 
     @GetMapping("/packing")

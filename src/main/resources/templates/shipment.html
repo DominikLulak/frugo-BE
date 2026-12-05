@@ -1,0 +1,279 @@
+<!DOCTYPE html>
+<html lang="cs" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="UTF-8"/>
+  <title>Zásilka</title>
+
+  <style>
+    @page {
+      size: A4;
+      margin: 32px;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      color: #263238;
+      font-family: "DejaVu Sans", sans-serif;
+      font-size: 10px;
+    }
+
+    .header {
+      width: 100%;
+      border-collapse: collapse;
+      border-bottom: 3px solid #3EA41D;
+      margin-bottom: 22px;
+    }
+
+    .header td {
+      vertical-align: top;
+      padding-bottom: 14px;
+    }
+
+    .title {
+      margin: 0 0 8px;
+      color: #263238;
+      font-size: 24px;
+    }
+
+    .document-number {
+      font-size: 18px;
+      font-weight: bold;
+    }
+
+    .muted {
+      color: #718096;
+    }
+
+    .qr-cell {
+      width: 125px;
+      text-align: right;
+    }
+
+    .qr-code {
+      width: 105px;
+      height: 105px;
+    }
+
+    .section-title {
+      margin: 20px 0 8px;
+      color: #263238;
+      font-size: 12px;
+      font-weight: bold;
+      border-left: 3px solid #3EA41D;
+      padding-left: 7px;
+    }
+
+    .details {
+      width: 100%;
+      border-collapse: collapse;
+    }
+
+    .details td {
+      width: 50%;
+      padding: 4px 8px 4px 0;
+      vertical-align: top;
+    }
+
+    .label {
+      color: #718096;
+    }
+
+    .value {
+      font-weight: bold;
+    }
+
+    .pallet {
+      margin-top: 16px;
+      page-break-inside: avoid;
+    }
+
+    .pallet-header {
+      width: 100%;
+      border-collapse: collapse;
+      background: #f0f2f3;
+      border-bottom: 1px solid #c8ced1;
+    }
+
+    .pallet-header td {
+      padding: 8px;
+    }
+
+    .pallet-number {
+      font-size: 12px;
+      font-weight: bold;
+    }
+
+    .pallet-meta {
+      text-align: right;
+      color: #52604f;
+    }
+
+    .items {
+      width: 100%;
+      border-collapse: collapse;
+    }
+
+    .items th {
+      padding: 7px 6px;
+      border-bottom: 1px solid #c8ced1;
+      text-align: left;
+    }
+
+    .items td {
+      padding: 7px 6px;
+      border-bottom: 1px solid #d9dfe1;
+      vertical-align: top;
+    }
+
+    .number {
+      text-align: right;
+      white-space: nowrap;
+    }
+
+    .check-cell {
+      width: 55px;
+      text-align: center;
+    }
+
+    .check-box {
+      display: inline-block;
+      width: 12px;
+      height: 12px;
+      border: 1px solid #52604f;
+    }
+
+    .signatures {
+      width: 100%;
+      margin-top: 34px;
+      border-collapse: collapse;
+    }
+
+    .signatures td {
+      width: 50%;
+      padding-right: 35px;
+      vertical-align: bottom;
+    }
+
+    .signature-line {
+      height: 28px;
+      border-bottom: 1px solid #718096;
+    }
+
+    .signature-label {
+      padding-top: 5px;
+      color: #718096;
+    }
+
+    .footer {
+      margin-top: 24px;
+      padding-top: 8px;
+      border-top: 1px solid #d9dfe1;
+      color: #718096;
+      font-size: 8px;
+    }
+
+    tr {
+      page-break-inside: avoid;
+    }
+  </style>
+</head>
+<body>
+
+<table class="header">
+  <tr>
+    <td>
+      <h1 class="title">Zásilka</h1>
+      <div class="document-number" th:text="${shipment.shipmentNumber}">
+        SHP-2026-0001
+      </div>
+      <div class="muted">
+        Objednávka:
+        <strong th:text="${shipment.orderNumber}">ORD-2026-0001</strong>
+      </div>
+    </td>
+    <td class="qr-cell">
+      <img class="qr-code" th:src="${qrCode}" alt="QR kód zásilky"/>
+    </td>
+  </tr>
+</table>
+
+<table class="details">
+  <tr>
+    <td>
+      <div class="label">Zákazník</div>
+      <div class="value" th:text="${customerName}">Zákazník s.r.o.</div>
+      <div th:text="${customerAddress}">Adresa zákazníka</div>
+    </td>
+    <td>
+      <div class="label">Stav zásilky</div>
+      <div class="value" th:text="${shipment.statusCode}">RELEASED</div>
+    </td>
+  </tr>
+</table>
+
+<h2 class="section-title">Palety zásilky</h2>
+
+<div class="pallet" th:each="pallet : ${pallets}">
+  <table class="pallet-header">
+    <tr>
+      <td>
+                <span class="pallet-number" th:text="${pallet.palletNumber}">
+                    PAL0003
+                </span>
+        <span class="muted"> · </span>
+        <span th:text="${pallet.statusCode}">RELEASED</span>
+      </td>
+      <td class="pallet-meta">
+        Lokace:
+        <strong th:text="${pallet.locationPath}">
+          MAIN;SPEC;VYSKL
+        </strong>
+      </td>
+    </tr>
+  </table>
+
+  <table class="items">
+    <thead>
+    <tr>
+      <th>ETI</th>
+      <th>Kód produktu</th>
+      <th>Produkt</th>
+      <th class="number">Množství</th>
+      <th class="check-cell">Kontrola</th>
+    </tr>
+    </thead>
+    <tbody>
+    <tr th:each="item : ${pallet.items}">
+      <td th:text="${item.etiNumber}">ETI00012</td>
+      <td th:text="${item.productCode}">ORG-001</td>
+      <td th:text="${item.productName}">Washington Navel</td>
+      <td class="number" th:text="${item.quantity} + ' kg'">40 kg</td>
+      <td class="check-cell"><span class="check-box"></span></td>
+    </tr>
+    </tbody>
+  </table>
+</div>
+
+<table class="signatures">
+  <tr>
+    <td>
+      <div class="signature-line"></div>
+      <div class="signature-label">Zabalil / datum a podpis</div>
+    </td>
+    <td>
+      <div class="signature-line"></div>
+      <div class="signature-label">Naložil / datum a podpis</div>
+    </td>
+  </tr>
+</table>
+
+<div class="footer">
+  Dokument zásilky
+</div>
+
+</body>
+</html>

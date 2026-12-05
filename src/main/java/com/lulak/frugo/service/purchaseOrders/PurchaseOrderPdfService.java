@@ -1,19 +1,14 @@
 package com.lulak.frugo.service.purchaseOrders;
 
-import com.google.zxing.BarcodeFormat;
-import com.google.zxing.client.j2se.MatrixToImageWriter;
-import com.google.zxing.common.BitMatrix;
-import com.google.zxing.qrcode.QRCodeWriter;
 import com.lulak.frugo.dto.purchaseOrders.list.AdminPurchaseOrderDetailDto;
 import com.lulak.frugo.dto.purchaseOrders.list.AdminPurchaseOrderItemDto;
 import com.lulak.frugo.service.pdf.PdfGeneratorService;
+import com.lulak.frugo.service.pdf.QrCodeGeneratorService;
 import org.springframework.stereotype.Service;
 import org.thymeleaf.TemplateEngine;
 import org.thymeleaf.context.Context;
 
-import java.io.ByteArrayOutputStream;
 import java.time.format.DateTimeFormatter;
-import java.util.Base64;
 
 @Service
 public class PurchaseOrderPdfService {
@@ -21,23 +16,28 @@ public class PurchaseOrderPdfService {
     private final AdminPurchaseOrderService purchaseOrderService;
     private final PdfGeneratorService pdfGeneratorService;
     private final TemplateEngine templateEngine;
+    private final QrCodeGeneratorService qrCodeGeneratorService;
 
     public PurchaseOrderPdfService(
             AdminPurchaseOrderService purchaseOrderService,
             PdfGeneratorService pdfGeneratorService,
-            TemplateEngine templateEngine
+            TemplateEngine templateEngine,
+            QrCodeGeneratorService qrCodeGeneratorService
     ){
         this.purchaseOrderService = purchaseOrderService;
         this.pdfGeneratorService = pdfGeneratorService;
         this.templateEngine = templateEngine;
+        this.qrCodeGeneratorService = qrCodeGeneratorService;
     }
 
     public byte[] generatePurchaseOrderPdf(Integer purchaseOrderId){
         AdminPurchaseOrderDetailDto purchaseOrder =
                 purchaseOrderService.getPurchaseOrderDetail(purchaseOrderId);
 
-        String qrCode = generateQrCode(
-                purchaseOrder.getPurchaseOrderNumber()
+        String qrCode = qrCodeGeneratorService.generateDataUri(
+                purchaseOrder.getPurchaseOrderNumber(),
+                250,
+                250
         );
 
         int totalQuantity = 0;
@@ -68,33 +68,4 @@ public class PurchaseOrderPdfService {
         return pdfGeneratorService.generatedPdf(html);
     }
 
-    private String generateQrCode(String value){
-        try {
-            QRCodeWriter qrCodeWriter = new QRCodeWriter();
-
-            BitMatrix bitMatrix = qrCodeWriter.encode(
-                    value,
-                    BarcodeFormat.QR_CODE,
-                    250,
-                    250
-            );
-
-            ByteArrayOutputStream outputStream = new ByteArrayOutputStream();
-
-            MatrixToImageWriter.writeToStream(
-                    bitMatrix,
-                    "PNG",
-                    outputStream
-            );
-
-            String base64 = Base64.getEncoder()
-                    .encodeToString(outputStream.toByteArray());
-
-            return "data:image/png;base64," + base64;
-        }catch (Exception e){
-            throw new RuntimeException(
-                    "QR code generation failed",e
-            );
-        }
-    }
 }

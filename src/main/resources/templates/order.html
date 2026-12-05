@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="cs" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="UTF-8"/>
+  <title>Objednávka</title>
+
+  <style>
+    @page {
+      size: A4;
+      margin: 32px;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      color: #263238;
+      font-family: "DejaVu Sans", sans-serif;
+      font-size: 10px;
+    }
+
+    .header {
+      width: 100%;
+      border-collapse: collapse;
+      border-bottom: 3px solid #3EA41D;
+      margin-bottom: 22px;
+    }
+
+    .header td {
+      vertical-align: top;
+      padding-bottom: 14px;
+    }
+
+    .title {
+      margin: 0 0 8px;
+      color: #263238;
+      font-size: 24px;
+    }
+
+    .document-number {
+      font-size: 18px;
+      font-weight: bold;
+    }
+
+    .muted {
+      color: #718096;
+    }
+
+    .qr-cell {
+      width: 125px;
+      text-align: right;
+    }
+
+    .qr-code {
+      width: 105px;
+      height: 105px;
+    }
+
+    .section-title {
+      margin: 20px 0 8px;
+      color: #263238;
+      font-size: 12px;
+      font-weight: bold;
+      border-left: 3px solid #3EA41D;
+      padding-left: 7px;
+    }
+
+    .details {
+      width: 100%;
+      border-collapse: collapse;
+    }
+
+    .details td {
+      width: 50%;
+      padding: 4px 8px 4px 0;
+      vertical-align: top;
+    }
+
+    .label {
+      color: #718096;
+    }
+
+    .value {
+      font-weight: bold;
+    }
+
+    .items {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 8px;
+    }
+
+    .items th {
+      padding: 8px 6px;
+      background: #f0f2f3;
+      border-bottom: 1px solid #c8ced1;
+      text-align: left;
+    }
+
+    .items td {
+      padding: 7px 6px;
+      border-bottom: 1px solid #d9dfe1;
+      vertical-align: top;
+    }
+
+    .number {
+      text-align: right;
+      white-space: nowrap;
+    }
+
+    .totals {
+      width: 100%;
+      margin-top: 12px;
+      border-collapse: collapse;
+    }
+
+    .totals td {
+      padding: 4px 0;
+      text-align: right;
+    }
+
+    .totals .total {
+      font-size: 12px;
+      font-weight: bold;
+    }
+
+    .signatures {
+      width: 100%;
+      margin-top: 42px;
+      border-collapse: collapse;
+    }
+
+    .signatures td {
+      width: 50%;
+      padding-right: 35px;
+      vertical-align: bottom;
+    }
+
+    .signature-line {
+      height: 28px;
+      border-bottom: 1px solid #718096;
+    }
+
+    .signature-label {
+      padding-top: 5px;
+      color: #718096;
+    }
+
+    .footer {
+      margin-top: 28px;
+      padding-top: 8px;
+      border-top: 1px solid #d9e0d7;
+      color: #718096;
+      font-size: 8px;
+    }
+
+    tr {
+      page-break-inside: avoid;
+    }
+  </style>
+</head>
+<body>
+
+<table class="header">
+  <tr>
+    <td>
+      <h1 class="title">Objednávka</h1>
+      <div class="document-number" th:text="${order.orderNumber}">
+        ORD-2026-0001
+      </div>
+      <div class="muted" th:text="${createdAtText}">
+        05.12.2026 10:30
+      </div>
+    </td>
+    <td class="qr-cell">
+      <img class="qr-code" th:src="${qrCode}" alt="QR kód objednávky"/>
+    </td>
+  </tr>
+</table>
+
+<table class="details">
+  <tr>
+    <td>
+      <div class="label">Zákazník</div>
+      <div class="value" th:text="${order.customerName}">Zákazník s.r.o.</div>
+      <div th:text="${customerAddress}">Adresa zákazníka</div>
+      <div class="muted" th:if="${customerCompanyId != null and !customerCompanyId.isEmpty()}">
+        IČO: <span th:text="${customerCompanyId}">12345678</span>
+      </div>
+    </td>
+    <td>
+      <div class="label">Stav objednávky</div>
+      <div class="value" th:text="${order.statusCode}">RELEASED</div>
+    </td>
+  </tr>
+</table>
+
+<h2 class="section-title">Položky objednávky</h2>
+
+<table class="items">
+  <thead>
+  <tr>
+    <th>Kód produktu</th>
+    <th>Produkt</th>
+    <th>Kategorie</th>
+    <th>ETI</th>
+    <th class="number">Objednáno</th>
+    <th class="number">Vyskladněno</th>
+    <th>Stav</th>
+  </tr>
+  </thead>
+  <tbody>
+  <tr th:each="item : ${items}">
+    <td th:text="${item.productCode}">ORG-001</td>
+    <td th:text="${item.warehouseItemName}">Washington Navel</td>
+    <td th:text="${item.warehouseItemCategoryCode}">FRT</td>
+    <td th:text="${item.etiNumber}">ETI00012</td>
+    <td class="number" th:text="${item.quantity} + ' kg'">60 kg</td>
+    <td class="number" th:text="${item.pickedQuantity} + ' kg'">40 kg</td>
+    <td th:text="${item.statusCode}">RELEASED</td>
+  </tr>
+  </tbody>
+</table>
+
+<table class="totals">
+  <tr>
+    <td>
+      Celkem objednáno:
+      <strong th:text="${totalQuantity} + ' kg'">60 kg</strong>
+    </td>
+  </tr>
+  <tr class="total">
+    <td>
+      Celkem vyskladněno:
+      <span th:text="${totalPickedQuantity} + ' kg'">40 kg</span>
+    </td>
+  </tr>
+</table>
+
+<table class="signatures">
+  <tr>
+    <td>
+      <div class="signature-line"></div>
+      <div class="signature-label">Připravil / datum a podpis</div>
+    </td>
+    <td>
+      <div class="signature-line"></div>
+      <div class="signature-label">Převzal / datum a podpis</div>
+    </td>
+  </tr>
+</table>
+
+<div class="footer">
+  Dokument objednávky
+</div>
+
+</body>
+</html>
