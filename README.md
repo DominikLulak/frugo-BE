@@ -37,6 +37,8 @@ docker exec frugo-postgres psql -U frugo -d frugo -v ON_ERROR_STOP=1 -f /tmp/02_
 
 Skripty vytvářejí strukturu a výchozí data. Nespouštějte je znovu nad databází, která už obsahuje tabulky nebo seed data.
 
+Seed vytvoří také výchozí účet s přihlašovacími údaji **GOD / password**. Jde o systémový účet se všemi oprávněními. Platí pro něj speciální pravidla, která mají zajistit, že v systému vždy zůstane alespoň jeden účet se všemi právy. Výchozí heslo po prvním přihlášení změňte.
+
 ## Vývojová a produkční-like databáze
 
 - Profil `dev` používá databázi `frugo`.
@@ -74,3 +76,5 @@ Endpointy jsou zabezpečeny JWT a oprávněními. Přístupová pravidla jsou up
 - `src/main/resources/db/migration` – historické Flyway migrace
 
 Další informace jsou v [přehledu backendu](PROJECT_OVERVIEW.md). Frontend má vlastní README a technickou dokumentaci ve svém repozitáři.
+
+Podrobný popis celého systému ve stavu FRUGO 1.0 je v [projektové dokumentaci](docs/FRUGO_1.0_Project_Documentation.pdf); editovatelný zdroj je v [Markdownu](docs/FRUGO_1.0_Project_Documentation.md).
