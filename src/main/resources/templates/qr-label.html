@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="cs" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="UTF-8"/>
+  <title>QR štítek</title>
+
+  <style>
+    @page {
+      size: A4;
+      margin: 12mm;
+    }
+
+    html,
+    body {
+      margin: 0;
+      padding: 0;
+      background: #ffffff;
+      font-family: "DejaVu Sans", sans-serif;
+    }
+
+    .label {
+      display: inline-block;
+      text-align: left;
+    }
+
+    .qr-code {
+      display: block;
+      width: 45mm;
+      height: 45mm;
+    }
+
+    .qr-content {
+      width: 65mm;
+      margin-top: 3mm;
+      font-size: 13px;
+      font-weight: bold;
+      overflow-wrap: break-word;
+    }
+  </style>
+</head>
+<body>
+<div class="label">
+  <img class="qr-code" th:src="${qrCode}" alt=""/>
+  <div class="qr-content" th:text="${qrContent}">MAIN;SPEC;SHIP</div>
+</div>
+</body>
+</html>

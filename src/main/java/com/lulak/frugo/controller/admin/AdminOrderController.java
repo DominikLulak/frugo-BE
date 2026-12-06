@@ -7,13 +7,15 @@ import com.lulak.frugo.dto.order.OrderDetailDto;
 import com.lulak.frugo.model.order.Order;
 import com.lulak.frugo.model.order.OrderStatusHistory;
 import com.lulak.frugo.service.order.AdminOrderService;
+import com.lulak.frugo.service.order.OrderPdfService;
 import com.lulak.frugo.service.order.OrderCRUDService;
-import org.springframework.http.HttpStatus;
+import org.springframework.http.*;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import javax.validation.Valid;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 
 @RestController
@@ -23,13 +25,16 @@ public class AdminOrderController {
 
     private final AdminOrderService adminOrderService;
     private final OrderCRUDService orderCRUDService;
+    private final OrderPdfService orderPdfService;
 
     public AdminOrderController(
             AdminOrderService adminOrderService,
-            OrderCRUDService orderCRUDService
+            OrderCRUDService orderCRUDService,
+            OrderPdfService orderPdfService
     ){
         this.adminOrderService = adminOrderService;
         this.orderCRUDService = orderCRUDService;
+        this.orderPdfService = orderPdfService;
     }
 
     @GetMapping
@@ -53,6 +58,16 @@ public class AdminOrderController {
             @PathVariable Integer id
     ){
         return adminOrderService.getOrderDetail(id);
+    }
+
+    @GetMapping("/{id}/pdf")
+    @PreAuthorize("hasAuthority('ORDERS_READ')")
+    public ResponseEntity<byte[]> generateOrderPdf(
+            @PathVariable Integer id
+    ){
+        byte[] pdf = orderPdfService.generateOrderPdf(id);
+        HttpHeaders headers = pdfHeaders("order-" + id + ".pdf");
+        return new ResponseEntity<>(pdf, headers, HttpStatus.OK);
     }
 
     @PostMapping
@@ -121,5 +136,14 @@ public class AdminOrderController {
         orderCRUDService.changeStatus(orderId, dto);
 
         return ResponseEntity.noContent().build();
+    }
+
+    private HttpHeaders pdfHeaders(String filename) {
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.APPLICATION_PDF);
+        headers.setContentDisposition(ContentDisposition.attachment()
+                .filename(filename, StandardCharsets.UTF_8)
+                .build());
+        return headers;
     }
 }

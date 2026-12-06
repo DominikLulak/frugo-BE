@@ -2,13 +2,14 @@ package com.lulak.frugo.repository.pallet;
 
 import com.lulak.frugo.dto.pallet.AdminPalletWarehouseItemDto;
 import com.lulak.frugo.model.pallet.PalletWarehouseItem;
+import com.lulak.frugo.model.pallet.PalletWarehouseItemId;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import java.util.List;
 
-public interface PalletWarehouseItemRepository extends JpaRepository<PalletWarehouseItem, Integer> {
+public interface PalletWarehouseItemRepository extends JpaRepository<PalletWarehouseItem, PalletWarehouseItemId> {
 
     @Query("""
         SELECT new com.lulak.frugo.dto.pallet.AdminPalletWarehouseItemDto(
@@ -27,6 +28,7 @@ public interface PalletWarehouseItemRepository extends JpaRepository<PalletWareh
             @Param("palletId") Integer palletId
     );
 
+
     @Query("""
         SELECT new com.lulak.frugo.dto.pallet.AdminPalletWarehouseItemDto(
             p.productCode,
@@ -41,8 +43,14 @@ public interface PalletWarehouseItemRepository extends JpaRepository<PalletWareh
         JOIN p.productType.category c
         JOIN p.productType pt
         JOIN pwi.warehouseItem wi
+        WHERE pwi.pallet.id = :id
     """)
     List<AdminPalletWarehouseItemDto> findByPalletId(
             @Param("id") Integer id
     );
+
+
+    boolean existsByWarehouseItem_Id(Integer warehouseItemId);
+
+    List<PalletWarehouseItem> findAllByPallet_Id(Integer id);
 }

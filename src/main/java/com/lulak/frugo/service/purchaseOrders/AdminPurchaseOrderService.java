@@ -1,42 +1,106 @@
 package com.lulak.frugo.service.purchaseOrders;
 
-import com.lulak.frugo.dto.purchaseOrders.*;
+import com.lulak.frugo.dto.purchaseOrders.create.PurchaseOrderCreateDto;
+import com.lulak.frugo.dto.purchaseOrders.create.PurchaseOrderItemCreateDto;
+import com.lulak.frugo.dto.purchaseOrders.list.AdminPurchaseOrderDetailDto;
+import com.lulak.frugo.dto.purchaseOrders.list.AdminPurchaseOrderItemDto;
+import com.lulak.frugo.dto.purchaseOrders.list.AdminPurchaseOrderListDto;
+import com.lulak.frugo.dto.purchaseOrders.update.PurchaseOrderItemUpdateDto;
+import com.lulak.frugo.dto.purchaseOrders.update.PurchaseOrderUpdateDto;
 import com.lulak.frugo.model.Country;
 import com.lulak.frugo.model.Status;
 import com.lulak.frugo.model.employee.Employee;
-import com.lulak.frugo.model.employee.EmployeeLogin;
 import com.lulak.frugo.model.product.Product;
 import com.lulak.frugo.model.purchaseOrders.PurchaseOrder;
 import com.lulak.frugo.model.purchaseOrders.PurchaseOrderItem;
 import com.lulak.frugo.model.purchaseOrders.Supplier;
-import com.lulak.frugo.repository.employee.EmployeeLoginRepository;
 import com.lulak.frugo.repository.product.ProductRepository;
 import com.lulak.frugo.repository.purchaseOrders.PurchaseOrderItemRepository;
 import com.lulak.frugo.repository.purchaseOrders.PurchaseOrderRepository;
 import com.lulak.frugo.repository.purchaseOrders.SupplierRepository;
 import com.lulak.frugo.repository.referenceData.CountryRepository;
 import com.lulak.frugo.repository.referenceData.StatusRepository;
+import com.lulak.frugo.service.employee.CurrentEmployeeService;
+import com.lulak.frugo.service.event.EventLogTrackingService;
 import jakarta.transaction.Transactional;
-import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 @Service
 public class AdminPurchaseOrderService {
 
+    private static final String CREATED_EVENT = "PURCHASE_ORDER_CREATED";
+    private static final String UPDATED_EVENT = "PURCHASE_ORDER_UPDATED";
+    private static final String STATUS_CHANGED_EVENT = "PURCHASE_ORDER_STATUS_CHANGED";
+
     private final PurchaseOrderRepository purchaseOrderRepository;
     private final PurchaseOrderItemRepository purchaseOrderItemRepository;
 
     private final SupplierRepository supplierRepository;
-    private final EmployeeLoginRepository employeeLoginRepository;
     private final StatusRepository statusRepository;
     private final ProductRepository productRepository;
     private final CountryRepository countryRepository;
 
     private final PurchaseOrderStatusHistoryService statusHistoryService;
+    private final CurrentEmployeeService currentEmployeeService;
+    private final EventLogTrackingService eventLogTrackingService;
+
+    private <T> T trackPurchaseOrderMutation(
+            String eventCode,
+            Integer purchaseOrderId,
+            Integer itemId,
+            String reference,
+            String eventDescription,
+            Map<String, Object> eventData,
+            String stepName,
+            String stepDescription,
+            String errorCode,
+            java.util.function.Supplier<T> operation,
+            java.util.function.Function<T, Integer> createdOrderIdResolver
+    ){
+        Long eventId = eventLogTrackingService.startEvent(
+                eventCode,
+                currentEmployeeService.getCurrentEmployee(),
+                reference,
+                eventDescription,
+                eventData
+        );
+
+        try {
+            if(purchaseOrderId != null){
+                eventLogTrackingService.addEntity(eventId, "PURCHASE_ORDER", purchaseOrderId);
+            }
+            if(itemId != null){
+                eventLogTrackingService.addEntity(eventId, "PURCHASE_ORDER_ITEM", itemId);
+            }
+
+            T result = eventLogTrackingService.executeStep(
+                    eventId,
+                    stepName,
+                    stepDescription,
+                    eventData,
+                    errorCode,
+                    operation
+            );
+
+            if(purchaseOrderId == null && createdOrderIdResolver != null){
+                Integer createdId = createdOrderIdResolver.apply(result);
+                if(createdId != null){
+                    eventLogTrackingService.addEntity(eventId, "PURCHASE_ORDER", createdId);
+                }
+            }
+
+            eventLogTrackingService.completeEvent(eventId);
+            return result;
+        } catch (RuntimeException exception) {
+            eventLogTrackingService.failEvent(eventId);
+            throw exception;
+        }
+    }
 
     private PurchaseOrder getEditablePurchaseOrder(Integer purchaseOrderId){
         PurchaseOrder purchaseOrder = purchaseOrderRepository
@@ -119,20 +183,22 @@ public class AdminPurchaseOrderService {
             PurchaseOrderRepository purchaseOrderRepository,
             PurchaseOrderItemRepository purchaseOrderItemRepository,
             SupplierRepository supplierRepository,
-            EmployeeLoginRepository employeeLoginRepository,
             StatusRepository statusRepository,
             ProductRepository productRepository,
             CountryRepository countryRepository,
-            PurchaseOrderStatusHistoryService statusHistoryService
+            PurchaseOrderStatusHistoryService statusHistoryService,
+            CurrentEmployeeService currentEmployeeService,
+            EventLogTrackingService eventLogTrackingService
     ){
         this.purchaseOrderRepository = purchaseOrderRepository;
         this.purchaseOrderItemRepository = purchaseOrderItemRepository;
         this.supplierRepository = supplierRepository;
-        this.employeeLoginRepository = employeeLoginRepository;
         this.statusRepository = statusRepository;
         this.productRepository = productRepository;
         this.countryRepository = countryRepository;
         this.statusHistoryService = statusHistoryService;
+        this.currentEmployeeService = currentEmployeeService;
+        this.eventLogTrackingService = eventLogTrackingService;
     }
 
     public List<AdminPurchaseOrderListDto> getFilteredPurchaseOrders(
@@ -178,6 +244,21 @@ public class AdminPurchaseOrderService {
     public PurchaseOrder createPurchaseOrder(
             PurchaseOrderCreateDto dto
     ){
+        return trackPurchaseOrderMutation(
+                CREATED_EVENT, null, null, null,
+                "Purchase order created",
+                Map.of("supplierId", String.valueOf(dto == null ? null : dto.getSupplierId()),
+                        "itemsCount", dto == null || dto.getItems() == null ? 0 : dto.getItems().size()),
+                "CREATE_PURCHASE_ORDER", "Create purchase order and its items",
+                "PURCHASE_ORDER_CREATION_FAILED",
+                () -> createPurchaseOrderInternal(dto),
+                PurchaseOrder::getId
+        );
+    }
+
+    private PurchaseOrder createPurchaseOrderInternal(
+            PurchaseOrderCreateDto dto
+    ){
         // Find supplier
         Supplier supplier = supplierRepository.findById(dto.getSupplierId())
                 .orElseThrow(() ->
@@ -190,21 +271,7 @@ public class AdminPurchaseOrderService {
             throw new RuntimeException("Supplier not active!");
         }
 
-        //Get username of logged user
-        String username = SecurityContextHolder
-                .getContext()
-                .getAuthentication()
-                .getName();
-
-        //Find login
-        EmployeeLogin employeeLogin =
-                employeeLoginRepository.findByUsername(username)
-                        .orElseThrow(() ->
-                                new RuntimeException("Login not found: " + username)
-                        );
-
-        //Get employee from login
-        Employee employee = employeeLogin.getEmployee();
+        Employee employee = currentEmployeeService.getCurrentEmployee();
 
         //Find initial status
         Status orderStatus = statusRepository.findByCode("ENTERED")
@@ -280,6 +347,17 @@ public class AdminPurchaseOrderService {
             Integer itemId,
             PurchaseOrderItemUpdateDto dto
     ){
+        trackPurchaseOrderMutation(
+                UPDATED_EVENT, purchaseOrderId, itemId, String.valueOf(purchaseOrderId),
+                "Purchase order item updated",
+                Map.of("purchaseOrderId", purchaseOrderId, "purchaseOrderItemId", itemId),
+                "UPDATE_PURCHASE_ORDER_ITEM", "Update purchase order item quantity and country",
+                "PURCHASE_ORDER_ITEM_UPDATE_FAILED",
+                () -> { updatePurchaseOrderItemInternal(purchaseOrderId, itemId, dto); return null; }, null
+        );
+    }
+
+    private void updatePurchaseOrderItemInternal(Integer purchaseOrderId, Integer itemId, PurchaseOrderItemUpdateDto dto){
         PurchaseOrder purchaseOrder = getEditablePurchaseOrder(purchaseOrderId);
 
         PurchaseOrderItem item = purchaseOrderItemRepository
@@ -311,6 +389,19 @@ public class AdminPurchaseOrderService {
             Integer purchaseOrderId,
             PurchaseOrderItemCreateDto dto
     ){
+        trackPurchaseOrderMutation(
+                UPDATED_EVENT, purchaseOrderId, null, String.valueOf(purchaseOrderId),
+                "Purchase order item added",
+                Map.of("purchaseOrderId", purchaseOrderId,
+                        "productId", String.valueOf(dto == null ? null : dto.getProductId()),
+                        "quantity", String.valueOf(dto == null ? null : dto.getQuantity())),
+                "ADD_PURCHASE_ORDER_ITEM", "Add item to purchase order",
+                "PURCHASE_ORDER_ITEM_ADD_FAILED",
+                () -> { addPurchaseOrderItemInternal(purchaseOrderId, dto); return null; }, null
+        );
+    }
+
+    private void addPurchaseOrderItemInternal(Integer purchaseOrderId, PurchaseOrderItemCreateDto dto){
         PurchaseOrder purchaseOrder = getEditablePurchaseOrder(purchaseOrderId);
 
         Product product = productRepository
@@ -347,6 +438,17 @@ public class AdminPurchaseOrderService {
             Integer purchaseOrderId,
             Integer itemId
     ){
+        trackPurchaseOrderMutation(
+                UPDATED_EVENT, purchaseOrderId, itemId, String.valueOf(purchaseOrderId),
+                "Purchase order item deleted",
+                Map.of("purchaseOrderId", purchaseOrderId, "purchaseOrderItemId", itemId),
+                "DELETE_PURCHASE_ORDER_ITEM", "Delete item from purchase order",
+                "PURCHASE_ORDER_ITEM_DELETE_FAILED",
+                () -> { deletePurchaseOrderItemInternal(purchaseOrderId, itemId); return null; }, null
+        );
+    }
+
+    private void deletePurchaseOrderItemInternal(Integer purchaseOrderId, Integer itemId){
         PurchaseOrder purchaseOrder = getEditablePurchaseOrder(purchaseOrderId);
 
         PurchaseOrderItem item = purchaseOrderItemRepository
@@ -362,6 +464,17 @@ public class AdminPurchaseOrderService {
 
     @Transactional
     public void deletePurchaseOrder(Integer purchaseOrderId){
+        trackPurchaseOrderMutation(
+                UPDATED_EVENT, purchaseOrderId, null, String.valueOf(purchaseOrderId),
+                "Purchase order deleted",
+                Map.of("purchaseOrderId", purchaseOrderId, "operation", "DELETE"),
+                "DELETE_PURCHASE_ORDER", "Delete purchase order and its items",
+                "PURCHASE_ORDER_DELETE_FAILED",
+                () -> { deletePurchaseOrderInternal(purchaseOrderId); return null; }, null
+        );
+    }
+
+    private void deletePurchaseOrderInternal(Integer purchaseOrderId){
         PurchaseOrder purchaseOrder =
                 purchaseOrderRepository.findPurchaseOrderById(purchaseOrderId);
 
@@ -396,6 +509,18 @@ public class AdminPurchaseOrderService {
             Integer purchaseOrderId,
             PurchaseOrderUpdateDto dto
     ){
+        trackPurchaseOrderMutation(
+                UPDATED_EVENT, purchaseOrderId, null, String.valueOf(purchaseOrderId),
+                "Purchase order supplier updated",
+                Map.of("purchaseOrderId", purchaseOrderId,
+                        "supplierId", String.valueOf(dto == null ? null : dto.getSupplierId())),
+                "UPDATE_PURCHASE_ORDER", "Update purchase order details",
+                "PURCHASE_ORDER_UPDATE_FAILED",
+                () -> { updatePurchaseOrderInternal(purchaseOrderId, dto); return null; }, null
+        );
+    }
+
+    private void updatePurchaseOrderInternal(Integer purchaseOrderId, PurchaseOrderUpdateDto dto){
         PurchaseOrder purchaseOrder =
                 getEditablePurchaseOrder(purchaseOrderId);
 
@@ -424,12 +549,24 @@ public class AdminPurchaseOrderService {
             String newStatusCode,
             String note
     ){
-        PurchaseOrder purchaseOrder =
-                purchaseOrderRepository.findPurchaseOrderById(purchaseOrderId);
+        trackPurchaseOrderMutation(
+                STATUS_CHANGED_EVENT, purchaseOrderId, null, String.valueOf(purchaseOrderId),
+                "Purchase order status changed",
+                Map.of("purchaseOrderId", purchaseOrderId,
+                        "newStatusCode", String.valueOf(newStatusCode),
+                        "note", String.valueOf(note)),
+                "CHANGE_PURCHASE_ORDER_STATUS", "Change purchase order status",
+                "PURCHASE_ORDER_STATUS_CHANGE_FAILED",
+                () -> { changePurchasedOrderStatusInternal(purchaseOrderId, newStatusCode, note); return null; }, null
+        );
+    }
 
-        if(purchaseOrder == null){
-            throw new RuntimeException("Purchase order not found " + purchaseOrderId);
-        }
+    private void changePurchasedOrderStatusInternal(Integer purchaseOrderId, String newStatusCode, String note){
+        PurchaseOrder purchaseOrder = purchaseOrderRepository
+                .findByIdForUpdate(purchaseOrderId)
+                .orElseThrow(() -> new RuntimeException(
+                        "Purchase order not found " + purchaseOrderId
+                ));
 
         if(note == null || note.isBlank()){
             throw new RuntimeException("A note is required when changing the purchase order status!");
@@ -448,7 +585,7 @@ public class AdminPurchaseOrderService {
         );
 
         List<PurchaseOrderItem> items =
-                purchaseOrderItemRepository.findAllByPurchaseOrderId(
+                purchaseOrderItemRepository.findAllByPurchaseOrderIdForUpdate(
                         purchaseOrderId
                 );
 
@@ -457,20 +594,11 @@ public class AdminPurchaseOrderService {
         purchaseOrder.setStatus(newStatus);
         purchaseOrderRepository.save(purchaseOrder);
 
-        String username = SecurityContextHolder
-                .getContext()
-                .getAuthentication()
-                .getName();
-
-        EmployeeLogin employeeLogin =
-                employeeLoginRepository.findByUsername(username)
-                        .orElseThrow(() -> new RuntimeException("Login to found "+ username));
-
         statusHistoryService.recordStatusChange(
                 purchaseOrder,
                 oldStatus,
                 newStatus,
-                employeeLogin.getEmployee(),
+                currentEmployeeService.getCurrentEmployee(),
                 note.trim()
         );
     }

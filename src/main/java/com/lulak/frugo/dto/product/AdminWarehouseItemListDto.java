@@ -17,6 +17,7 @@ public class AdminWarehouseItemListDto {
     private LocalDate expirationDate;
     private String warehouseCode;
     private String locationCode;
+    private boolean terminal;
 
     public AdminWarehouseItemListDto(
             Integer id,
@@ -31,7 +32,8 @@ public class AdminWarehouseItemListDto {
             Integer availableQuantity,
             LocalDate expirationDate,
             String warehouseCode,
-            String locationCode
+            String locationCode,
+            boolean terminal
     ){
         this.id = id;
         this.categoryCode = categoryCode;
@@ -46,6 +48,7 @@ public class AdminWarehouseItemListDto {
         this.expirationDate = expirationDate;
         this.warehouseCode = warehouseCode;
         this.locationCode = locationCode;
+        this.terminal = terminal;
     }
 
     public Integer getId(){ return id; }
@@ -61,4 +64,5 @@ public class AdminWarehouseItemListDto {
     public LocalDate getExpirationDate(){ return expirationDate; }
     public String getWarehouseCode(){ return warehouseCode; }
     public String getLocationCode(){ return locationCode; }
+    public boolean isTerminal(){ return terminal; }
 }

@@ -5,6 +5,7 @@ public class AdminOrderItemDetailDto {
     private Integer id;
     private Integer productId;
     private Integer warehouseItemId;
+    private String productCode;
 
     private String orderNumber;
     private String warehouseItemCategoryCode;
@@ -20,6 +21,7 @@ public class AdminOrderItemDetailDto {
             Integer id,
             Integer productId,
             Integer warehouseItemId,
+            String productCode,
             String orderNumber,
             String warehouseItemCategoryCode,
             String warehouseItemType,
@@ -32,6 +34,7 @@ public class AdminOrderItemDetailDto {
         this.id = id;
         this.productId = productId;
         this.warehouseItemId = warehouseItemId;
+        this.productCode = productCode;
         this.orderNumber = orderNumber;
         this.warehouseItemCategoryCode = warehouseItemCategoryCode;
         this.warehouseItemType = warehouseItemType;
@@ -45,6 +48,7 @@ public class AdminOrderItemDetailDto {
     public Integer getId() { return id; }
     public Integer getProductId() { return productId; }
     public Integer getWarehouseItemId() { return warehouseItemId; }
+    public String getProductCode() { return productCode; }
     public String getOrderNumber() { return orderNumber; }
     public String getWarehouseItemCategoryCode() { return warehouseItemCategoryCode; }
     public String getWarehouseItemType() { return warehouseItemType; }

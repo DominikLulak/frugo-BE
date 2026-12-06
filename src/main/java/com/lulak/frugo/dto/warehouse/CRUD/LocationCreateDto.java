@@ -15,6 +15,8 @@ public class LocationCreateDto {
     @NotNull
     private boolean canBeOrdered;
 
+    private Boolean terminal;
+
     public String getCode(){ return code; }
     public void setCode(String code){ this.code = code; }
 
@@ -32,4 +34,8 @@ public class LocationCreateDto {
 
     public boolean isCanBeOrdered(){ return canBeOrdered; }
     public void setCanBeOrdered(boolean canBeOrdered){ this.canBeOrdered = canBeOrdered; }
+
+    public boolean isTerminal(){ return Boolean.TRUE.equals(terminal); }
+    public Boolean getTerminal(){ return terminal; }
+    public void setTerminal(Boolean terminal){ this.terminal = terminal; }
 }

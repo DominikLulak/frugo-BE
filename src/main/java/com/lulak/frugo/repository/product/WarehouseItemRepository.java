@@ -10,8 +10,11 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import java.util.List;
+import java.util.Optional;
 
 public interface WarehouseItemRepository extends JpaRepository<WarehouseItem, Integer> {
+
+    boolean existsByLocation_Id(Integer locationId);
 
     @Query("""
         SELECT new com.lulak.frugo.dto.product.AdminWarehouseItemListDto(
@@ -27,7 +30,8 @@ public interface WarehouseItemRepository extends JpaRepository<WarehouseItem, In
             (w.quantity - w.allocatedQuantity),
             w.expirationDate,
             wh.code,
-            l.code
+            l.code,
+            l.terminal
         )
         FROM WarehouseItem w
         JOIN w.product p
@@ -64,6 +68,10 @@ public interface WarehouseItemRepository extends JpaRepository<WarehouseItem, In
             COALESCE(:warehouseCode, '') = ''
             OR wh.code LIKE CONCAT('%', :warehouseCode, '%') 
         )
+        AND(
+            :isTerminal IS NULL
+            OR l.terminal = :isTerminal    
+        )
         ORDER BY w.id
     """)
     List<AdminWarehouseItemListDto> getFilteredWarehouseItems(
@@ -72,7 +80,8 @@ public interface WarehouseItemRepository extends JpaRepository<WarehouseItem, In
             @Param("category") String category,
             @Param("productType") String productType,
             @Param("etiNumber") String etiNumber,
-            @Param("warehouseCode") String warehouseCode
+            @Param("warehouseCode") String warehouseCode,
+            @Param("isTerminal") Boolean isTerminal
     );
 
     @Query("""
@@ -95,7 +104,8 @@ public interface WarehouseItemRepository extends JpaRepository<WarehouseItem, In
             w.receivedAt,
             w.expirationDate,
             wh.code,
-            l.code
+            l.code,
+            l.terminal
         )
         FROM WarehouseItem w
         JOIN w.product p
@@ -132,5 +142,25 @@ public interface WarehouseItemRepository extends JpaRepository<WarehouseItem, In
     """)
     List<WarehouseItem> findAvailableItemsForAllocation(
             @Param("productId") Integer productId
+    );
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+        SELECT wi
+        FROM WarehouseItem wi
+        WHERE wi.etiNumber = :etiNumber
+    """)
+    Optional<WarehouseItem> findByEtiNumberForUpdate(
+            @Param("etiNumber") String etiNumber
+    );
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+        SELECT wi
+        FROM WarehouseItem wi
+        WHERE wi.id = :id
+    """)
+    Optional<WarehouseItem> findByIdForUpdate(
+            @Param("id") Integer id
     );
 }

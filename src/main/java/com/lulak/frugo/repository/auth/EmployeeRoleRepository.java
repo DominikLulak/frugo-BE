@@ -21,15 +21,15 @@ public interface EmployeeRoleRepository extends JpaRepository<EmployeeRole, Empl
     List<String> findPermissionCodeByEmployeeId(@Param("employeeId") Integer employeeId);
 
     @Query("""
-        SELECT CASE WHEN COUNT(er) > 0 THEN true ELSE false END 
+        SELECT CASE WHEN COUNT(er) > 0 THEN true ELSE false END\s
         FROM EmployeeRole er
         JOIN EmployeeLogin el ON el.employee.id = er.employee.id
         WHERE el.username = :username
         AND er.role.code = :roleCode
-    """)
+   \s""")
     boolean existsByUsernameAndRoleCode(
             @Param("username") String username,
-            @Param("roleCoe") String roleCode
+            @Param("roleCode") String roleCode
     );
 
     @Query("""

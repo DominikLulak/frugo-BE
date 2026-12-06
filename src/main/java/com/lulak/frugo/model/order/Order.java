@@ -2,6 +2,7 @@ package com.lulak.frugo.model.order;
 
 import com.lulak.frugo.model.customer.Customer;
 import com.lulak.frugo.model.Status;
+import com.lulak.frugo.model.employee.Employee;
 import jakarta.persistence.*;
 
 import java.time.LocalDateTime;
@@ -29,6 +30,13 @@ public class Order {
     @JoinColumn(name = "status_id", nullable = false)
     private Status status;
 
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "picking_employee_id")
+    private Employee pickingEmployee;
+
+    @Column(name = "picking_lock_expires_at")
+    private LocalDateTime pickingLockExpiresAt;
+
     @OneToMany(mappedBy = "order", cascade = CascadeType.ALL)
     private List<OrderItem> items;
 
@@ -45,6 +53,12 @@ public class Order {
 
     public Status getStatus(){ return status; }
     public void setStatus(Status status){ this.status = status; }
+
+    public Employee getPickingEmployee(){ return pickingEmployee; }
+    public void setPickingEmployee(Employee pickingEmployee){ this.pickingEmployee = pickingEmployee; }
+
+    public LocalDateTime getPickingLockExpiresAt(){ return pickingLockExpiresAt; }
+    public void setPickingLockExpiresAt(LocalDateTime pickingLockExpiresAt){ this.pickingLockExpiresAt = pickingLockExpiresAt; }
 
     public List<OrderItem> getItems(){ return items; }
     public void setItems(List<OrderItem> items){ this.items = items; }
