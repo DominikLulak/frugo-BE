@@ -2,6 +2,7 @@ package com.lulak.frugo.security;
 
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
@@ -20,9 +21,14 @@ import java.util.List;
 public class SecurityConfig {
 
     private final JwtAuthFilter jwtAuthFilter;
+    private final List<String> allowedOrigins;
 
-    public SecurityConfig(JwtAuthFilter jwtAuthFilter){
+    public SecurityConfig(
+            JwtAuthFilter jwtAuthFilter,
+            @Value("${frugo.cors.allowed-origins:http://localhost:5173}") String allowedOrigins
+    ){
         this.jwtAuthFilter = jwtAuthFilter;
+        this.allowedOrigins = List.of(allowedOrigins.split("\\s*,\\s*"));
     }
 
     @Bean
@@ -36,9 +42,7 @@ public class SecurityConfig {
                 .cors(cors -> cors.configurationSource(request -> {
                     CorsConfiguration config = new CorsConfiguration();
 
-                    config.setAllowedOrigins(List.of(
-                            "http://localhost:5173"
-                    ));
+                    config.setAllowedOrigins(allowedOrigins);
 
                     config.setAllowedMethods(List.of(
                             "GET",

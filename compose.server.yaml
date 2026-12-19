@@ -1,0 +1,53 @@
+name: frugo-server
+
+services:
+  db:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: frugo_prod
+      POSTGRES_USER: frugo
+      POSTGRES_PASSWORD: ${FRUGO_DB_PASSWORD:?Set FRUGO_DB_PASSWORD in .env}
+    volumes:
+      - frugo-db-data:/var/lib/postgresql/data
+      - ./database/01_schema.sql:/docker-entrypoint-initdb.d/01_schema.sql:ro
+      - ./database/02_seed.sql:/docker-entrypoint-initdb.d/02_seed.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U frugo -d frugo_prod"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    mem_limit: 1g
+
+  backend:
+    build:
+      context: .
+      dockerfile: deployment/Dockerfile.backend
+    restart: unless-stopped
+    environment:
+      SPRING_PROFILES_ACTIVE: prod
+      SPRING_DATASOURCE_URL: jdbc:postgresql://db:5432/frugo_prod
+      SPRING_DATASOURCE_USERNAME: frugo
+      SPRING_DATASOURCE_PASSWORD: ${FRUGO_DB_PASSWORD:?Set FRUGO_DB_PASSWORD in .env}
+      FRUGO_JWT_SECRET: ${FRUGO_JWT_SECRET:?Set FRUGO_JWT_SECRET in .env}
+      FRUGO_CORS_ALLOWED_ORIGINS: ${FRUGO_CORS_ALLOWED_ORIGINS:-http://192.168.1.52,http://talos,http://talos.local,http://localhost:5173}
+    depends_on:
+      db:
+        condition: service_healthy
+    mem_limit: 2g
+
+  frontend:
+    build:
+      context: ../frugo-backoffice-FE
+      dockerfile: Dockerfile
+      args:
+        VITE_API_URL: ""
+    restart: unless-stopped
+    depends_on:
+      - backend
+    ports:
+      - "80:80"
+    mem_limit: 256m
+
+volumes:
+  frugo-db-data:
