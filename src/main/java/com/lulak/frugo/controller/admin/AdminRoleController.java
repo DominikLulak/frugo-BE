@@ -1,6 +1,7 @@
 package com.lulak.frugo.controller.admin;
 
 import com.lulak.frugo.dto.rbac.CRUD.RoleCreateDto;
+import com.lulak.frugo.dto.rbac.CRUD.RolePermissionsUpdateDto;
 import com.lulak.frugo.dto.rbac.role.AdminRoleDetailDto;
 import com.lulak.frugo.dto.rbac.role.AdminRoleListDto;
 import com.lulak.frugo.model.auth.Role;
@@ -65,29 +66,15 @@ public class AdminRoleController {
         return ResponseEntity.ok(role);
     }
 
-    @PostMapping("/{roleId}/permissions/{permissionId}")
+    @PutMapping("/{roleId}/permissions")
     @PreAuthorize("hasAuthority('ROLES_MANAGE')")
-    public ResponseEntity<Void> addPermissionToRole(
+    public ResponseEntity<Void> updateRolePermissions(
             @PathVariable Integer roleId,
-            @PathVariable Integer permissionId
+            @RequestBody RolePermissionsUpdateDto dto
     ){
-        rolePermissionService.addPermissionRoRole(
+        rolePermissionService.updateRolePermissions(
                 roleId,
-                permissionId
-        );
-
-        return ResponseEntity.noContent().build();
-    }
-
-    @DeleteMapping("{roleId}/permissions/{permissionId}")
-    @PreAuthorize("hasAuthority('ROLES_MANAGE')")
-    public ResponseEntity<Void> removePermissionFromRole(
-            @PathVariable Integer roleId,
-            @PathVariable Integer permissionId
-    ){
-        rolePermissionService.removePermissionFromRole(
-                roleId,
-                permissionId
+                dto.permissionIds()
         );
 
         return ResponseEntity.noContent().build();
