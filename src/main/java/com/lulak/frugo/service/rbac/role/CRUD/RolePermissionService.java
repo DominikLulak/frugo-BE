@@ -13,13 +13,18 @@ import com.lulak.frugo.service.event.EventLogTrackingService;
 import jakarta.transaction.Transactional;
 import org.springframework.stereotype.Service;
 
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 @Service
 public class RolePermissionService {
 
-    private static final String ROLE_PERMISSION_ADDED_EVENT_CODE  = "ROLE_PERMISSION_ADDED";
-    private static final String ROLE_PERMISSION_REMOVED_EVENT_CODE  = "ROLE_PERMISSION_REMOVED";
+    private static final String ROLE_PERMISSIONS_UPDATED_EVENT_CODE =
+            "ROLE_PERMISSIONS_UPDATED";
 
     private final RoleRepository roleRepository;
     private final PermissionRepository permissionRepository;
@@ -31,7 +36,9 @@ public class RolePermissionService {
             RoleRepository roleRepository,
             PermissionRepository permissionRepository,
             RolePermissionRepository rolePermissionRepository,
-            CurrentEmployeeService currentEmployeeService, EventLogTrackingService eventLogTrackingService){
+            CurrentEmployeeService currentEmployeeService,
+            EventLogTrackingService eventLogTrackingService
+    ) {
         this.roleRepository = roleRepository;
         this.permissionRepository = permissionRepository;
         this.rolePermissionRepository = rolePermissionRepository;
@@ -40,164 +47,57 @@ public class RolePermissionService {
     }
 
     @Transactional
-    public void addPermissionRoRole(
+    public void updateRolePermissions(
             Integer roleId,
-            Integer permissionId
-    ){
+            List<Integer> permissionIds
+    ) {
         Employee actingEmployee = currentEmployeeService.getCurrentEmployee();
+        List<Integer> requestedIds = permissionIds == null
+                ? List.of()
+                : new ArrayList<>(permissionIds);
 
         Long eventLogId = eventLogTrackingService.startEvent(
-                ROLE_PERMISSION_ADDED_EVENT_CODE ,
+                ROLE_PERMISSIONS_UPDATED_EVENT_CODE,
                 actingEmployee,
-                roleId + ":" + permissionId,
-                "Add permission to role",
+                roleId + ":permissions",
+                "Update role permissions",
                 Map.of(
                         "roleId", roleId,
-                        "permissionId", permissionId
+                        "permissionIds", requestedIds,
+                        "permissionCount", requestedIds.size()
                 )
         );
 
         try {
-            PermissionAssignment assignment =
-                eventLogTrackingService.executeStep(
+            PermissionChanges changes = eventLogTrackingService.executeStep(
                     eventLogId,
-                    "VALIDATE_ROLE_PERMISSION_ASSIGNMENT",
-                    "Validate permission assignment",
+                    "VALIDATE_ROLE_PERMISSION_UPDATE",
+                    "Validate the selected role permissions",
                     Map.of(
                             "roleId", roleId,
-                            "permissionId", permissionId
+                            "permissionIds", requestedIds
                     ),
-                    "ROLE_PERMISSION_ASSIGNMENT_VALIDATION_FAILED",
-                    () -> {
-                        Role role = roleRepository.findById(roleId)
-                                .orElseThrow(() -> new RuntimeException("Role not found " + roleId));
-
-                        if("GOD".equals(role.getCode())){
-                            throw new IllegalStateException("GOD role permission cannot be edited!");
-                        }
-
-                        Permission permission = permissionRepository.findById(permissionId)
-                                .orElseThrow(() -> new RuntimeException("Permission not found " + permissionId));
-
-                        if(rolePermissionRepository.existsByRole_IdAndPermission_Id(roleId, permissionId)){
-                            throw new RuntimeException("Permission already assigned to this role");
-                        }
-
-                        return new PermissionAssignment(role, permission);
-                    }
+                    "ROLE_PERMISSION_UPDATE_VALIDATION_FAILED",
+                    () -> validatePermissionChanges(roleId, requestedIds)
             );
 
             eventLogTrackingService.executeVoidStep(
                     eventLogId,
-                    "CREATE_ROLE_PERMISSION_ASSIGNMENT",
-                    "Add permission to role",
+                    "SAVE_ROLE_PERMISSION_UPDATE",
+                    "Apply role permission changes",
                     Map.of(
                             "roleId", roleId,
-                            "permissionId", permissionId
-
+                            "addedPermissionIds", changes.toAdd().stream()
+                                    .map(Permission::getId)
+                                    .toList(),
+                            "removedPermissionIds", changes.toRemove().stream()
+                                    .map(assignment ->
+                                            assignment.getPermission().getId()
+                                    )
+                                    .toList()
                     ),
-                    "ROLE_PERMISSION_ASSIGNMENT_CREATE_FAILED",
-                    () -> {
-                        RolePermission rolePermission = new RolePermission();
-
-                        rolePermission.setId(new RolePermissionId(roleId, permissionId));
-                        rolePermission.setRole(assignment.role);
-                        rolePermission.setPermission(assignment.permission);
-
-                        rolePermissionRepository.save(rolePermission);
-
-                        eventLogTrackingService.addEntity(
-                                eventLogId,
-                                "ROLE",
-                                assignment.role().getId()
-                        );
-
-                        eventLogTrackingService.addEntity(
-                                eventLogId,
-                                "PERMISSION",
-                                assignment.permission().getId()
-                        );
-                    }
-            );
-
-            eventLogTrackingService.completeEvent(eventLogId);
-        }catch (RuntimeException e){
-            eventLogTrackingService.failEvent(eventLogId);
-            throw e;
-        }
-    }
-
-    @Transactional
-    public void removePermissionFromRole(
-            Integer roleId,
-            Integer permissionId
-    ){
-        Employee actingEmployee = currentEmployeeService.getCurrentEmployee();
-
-        Long eventLogId = eventLogTrackingService.startEvent(
-                ROLE_PERMISSION_REMOVED_EVENT_CODE ,
-                actingEmployee,
-                roleId + ":" + permissionId,
-                "Remove permission from role",
-                Map.of(
-                        "roleId", roleId,
-                        "permissionId", permissionId
-                )
-        );
-
-        try {
-            PermissionAssignment assignment =
-                    eventLogTrackingService.executeStep(
-                            eventLogId,
-                            "VALIDATE_ROLE_PERMISSION_REMOVAL",
-                            "Validate permission removal",
-                            Map.of(
-                                    "roleId", roleId,
-                                    "permissionId", permissionId
-                            ),
-                            "ROLE_PERMISSION_REMOVAL_VALIDATION_FAILED",
-                            () -> {
-                                Role role = roleRepository.findById(roleId)
-                                        .orElseThrow(() -> new RuntimeException("Role not found " + roleId));
-                                if("GOD".equals(role.getCode())){
-                                    throw new IllegalStateException("GOD role permission cannot be edited!");
-                                }
-
-                                Permission permission = permissionRepository.findById(permissionId)
-                                        .orElseThrow(() -> new RuntimeException("Permission not found " + permissionId));
-
-                                if(!rolePermissionRepository.existsByRole_IdAndPermission_Id(roleId, permissionId)){
-                                    throw new RuntimeException("Permission is not assigned to this role");
-                                }
-
-                                return new PermissionAssignment(role, permission);
-                            }
-                    );
-
-            eventLogTrackingService.executeVoidStep(
-                    eventLogId,
-                    "DELETE_ROLE_PERMISSION_ASSIGNMENT",
-                    "Delete permission from role",
-                    Map.of(
-                            "roleId", roleId,
-                            "permissionId", permissionId
-                    ),
-                    "ROLE_PERMISSION_ASSIGNMENT_DELETE_FAILED",
-                    () -> {
-                        rolePermissionRepository.deleteByRole_IdAndPermission_Id(roleId, permissionId);
-
-                        eventLogTrackingService.addEntity(
-                                eventLogId,
-                                "ROLE",
-                                assignment.role.getId()
-                        );
-
-                        eventLogTrackingService.addEntity(
-                                eventLogId,
-                                "PERMISSION",
-                                assignment.permission.getId()
-                                );
-                    }
+                    "ROLE_PERMISSION_UPDATE_FAILED",
+                    () -> applyPermissionChanges(eventLogId, changes)
             );
 
             eventLogTrackingService.completeEvent(eventLogId);
@@ -207,8 +107,116 @@ public class RolePermissionService {
         }
     }
 
-    public record PermissionAssignment(
+    private PermissionChanges validatePermissionChanges(
+            Integer roleId,
+            List<Integer> requestedIds
+    ) {
+        if (requestedIds.stream().anyMatch(id -> id == null || id <= 0)) {
+            throw new IllegalArgumentException(
+                    "Permission IDs must be positive numbers"
+            );
+        }
+
+        Set<Integer> requestedIdSet = new HashSet<>(requestedIds);
+        if (requestedIdSet.size() != requestedIds.size()) {
+            throw new IllegalArgumentException(
+                    "Duplicate permission IDs were submitted"
+            );
+        }
+
+        Role role = roleRepository.findById(roleId)
+                .orElseThrow(() -> new IllegalArgumentException(
+                        "Role not found: " + roleId
+                ));
+
+        if ("GOD".equals(role.getCode())) {
+            throw new IllegalStateException(
+                    "GOD role permissions cannot be edited"
+            );
+        }
+
+        List<Permission> requestedPermissions =
+                permissionRepository.findAllById(requestedIds);
+        Set<Integer> foundIds = requestedPermissions.stream()
+                .map(Permission::getId)
+                .collect(Collectors.toSet());
+
+        if (!foundIds.equals(requestedIdSet)) {
+            throw new IllegalArgumentException(
+                    "One or more permissions were not found"
+            );
+        }
+
+        List<RolePermission> currentAssignments =
+                rolePermissionRepository.findAllByRole_Id(roleId);
+        Set<Integer> currentPermissionIds = currentAssignments.stream()
+                .map(assignment -> assignment.getPermission().getId())
+                .collect(Collectors.toSet());
+
+        List<Permission> toAdd = requestedPermissions.stream()
+                .filter(permission ->
+                        !currentPermissionIds.contains(permission.getId())
+                )
+                .toList();
+
+        List<RolePermission> toRemove = currentAssignments.stream()
+                .filter(assignment ->
+                        !requestedIdSet.contains(
+                                assignment.getPermission().getId()
+                        )
+                )
+                .toList();
+
+        return new PermissionChanges(role, toAdd, toRemove);
+    }
+
+    private void applyPermissionChanges(
+            Long eventLogId,
+            PermissionChanges changes
+    ) {
+        List<RolePermission> assignmentsToAdd = changes.toAdd().stream()
+                .map(permission -> {
+                    RolePermission assignment = new RolePermission();
+                    assignment.setId(new RolePermissionId(
+                            changes.role().getId(),
+                            permission.getId()
+                    ));
+                    assignment.setRole(changes.role());
+                    assignment.setPermission(permission);
+                    return assignment;
+                })
+                .toList();
+
+        rolePermissionRepository.saveAll(assignmentsToAdd);
+        rolePermissionRepository.deleteAll(changes.toRemove());
+
+        eventLogTrackingService.addEntity(
+                eventLogId,
+                "ROLE",
+                changes.role().getId()
+        );
+
+        changes.toAdd().forEach(permission ->
+                eventLogTrackingService.addEntity(
+                        eventLogId,
+                        "PERMISSION",
+                        permission.getId()
+                )
+        );
+
+        changes.toRemove().forEach(assignment ->
+                eventLogTrackingService.addEntity(
+                        eventLogId,
+                        "PERMISSION",
+                        assignment.getPermission().getId()
+                )
+        );
+    }
+
+    private record PermissionChanges(
             Role role,
-            Permission permission
-    ){}
+            List<Permission> toAdd,
+            List<RolePermission> toRemove
+    ) {
+    }
 }
