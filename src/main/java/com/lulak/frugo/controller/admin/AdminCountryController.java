@@ -29,7 +29,10 @@ public class AdminCountryController {
 
     @GetMapping
     @PreAuthorize("hasAuthority('REFERENCE_DATA_READ')")
-    public List<AdminCountryDto> getCountries(){ return adminCountryService.getAllCountries(); }
+    public List<AdminCountryDto> getCountries(
+            @RequestParam(required = false) String code,
+            @RequestParam(required = false) String name
+    ){ return adminCountryService.getAllCountries(code, name); }
 
     @PostMapping
     @PreAuthorize("hasAuthority('REFERENCE_DATA_CREATE')")

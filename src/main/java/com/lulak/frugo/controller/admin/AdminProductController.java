@@ -36,12 +36,14 @@ public class AdminProductController {
     public List<AdminProductListDto> getProducts(
             @RequestParam(required = false) String category,
             @RequestParam(required = false) String productType,
-            @RequestParam(required = false) String productCode
+            @RequestParam(required = false) String productCode,
+            @RequestParam(required = false) String stockStatus
     ){
         return adminProductService.getFilteredProducts(
                 category,
                 productType,
-                productCode
+                productCode,
+                stockStatus
         );
     }
 

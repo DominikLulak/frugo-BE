@@ -29,7 +29,11 @@ public class AdminSectorTypeController {
 
     @GetMapping
     @PreAuthorize("hasAuthority('WAREHOUSE_READ')")
-    public List<AdminWarehouseSectorTypeDto> getSectorTypes(){ return adminSectorTypeService.getAllSectorTypes(); }
+    public List<AdminWarehouseSectorTypeDto> getSectorTypes(
+            @RequestParam(required = false) String code,
+            @RequestParam(required = false) String name,
+            @RequestParam(required = false) String description
+    ){ return adminSectorTypeService.getAllSectorTypes(code, name, description); }
 
     @PostMapping
     @PreAuthorize("hasAuthority('WAREHOUSE_CREATE')")

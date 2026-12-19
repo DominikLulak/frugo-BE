@@ -9,6 +9,7 @@ import com.lulak.frugo.model.employee.Department;
 import com.lulak.frugo.model.employee.JobPosition;
 import com.lulak.frugo.repository.employee.department.DepartmentRepository;
 import com.lulak.frugo.repository.employee.department.JobPositionRepository;
+import com.lulak.frugo.util.FilterValues;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
@@ -27,7 +28,10 @@ public class AdminDepartmentService {
         this.jobPositionRepository = jobPositionRepository;
     }
 
-    public List<AdminDepartmentListDto> getAllDepartments(){ return departmentRepository.getAllDepartments(); }
+    public List<AdminDepartmentListDto> getAllDepartments(String code, String name, String description){
+        return departmentRepository.getAllDepartments(FilterValues.normalize(code),
+                FilterValues.normalize(name), FilterValues.normalize(description));
+    }
 
     public AdminDepartmentDetailDto getDepartmentDetail(Integer id){
 

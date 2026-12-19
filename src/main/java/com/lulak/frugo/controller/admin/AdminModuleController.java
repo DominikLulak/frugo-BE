@@ -33,7 +33,10 @@ public class AdminModuleController {
 
     @GetMapping
     @PreAuthorize("hasAuthority('MODULES_READ')")
-    public List<AdminModuleListDto> getModules(){ return adminModuleService.getAllModules(); }
+    public List<AdminModuleListDto> getModules(
+            @RequestParam(required = false) String code,
+            @RequestParam(required = false) String name
+    ){ return adminModuleService.getAllModules(code, name); }
 
     @GetMapping("/{id}")
     @PreAuthorize("hasAuthority('MODULES_READ')")

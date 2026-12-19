@@ -26,7 +26,13 @@ public class AdminUserController {
 
     @GetMapping
     @PreAuthorize("hasAuthority('USERS_READ')")
-    public List<AdminUserListDto> getUsers(){ return adminUserService.getAllUsers(); }
+    public List<AdminUserListDto> getUsers(
+            @RequestParam(required = false) String employeeNumber,
+            @RequestParam(required = false) String loginName,
+            @RequestParam(required = false) String fullName,
+            @RequestParam(required = false) String departmentName,
+            @RequestParam(required = false) String jobPositionName
+    ){ return adminUserService.getAllUsers(employeeNumber, loginName, fullName, departmentName, jobPositionName); }
 
     @GetMapping("/{id}")
     @PreAuthorize("hasAuthority('USERS_READ')")

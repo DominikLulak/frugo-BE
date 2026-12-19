@@ -57,4 +57,9 @@ public class AdminProductListDto {
     public Long getAvailableStock(){ return availableStock; }
     public Integer getReorderPoint(){ return reorderPoint; }
     public Integer getMinimumStock(){ return minimumStock; }
+    public String getStockStatus(){
+        if(availableStock <= minimumStock) return "ORDER";
+        if(availableStock <= reorderPoint) return "LOW";
+        return "OK";
+    }
 }

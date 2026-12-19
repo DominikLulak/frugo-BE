@@ -73,13 +73,29 @@ public interface ProductRepository extends JpaRepository<Product, Integer> {
             p.forSale,
             p.reorderPoint,
             p.minimumStock
+        HAVING
+            COALESCE(:stockStatus, 'ALL') = 'ALL'
+            OR (
+                :stockStatus = 'ORDER'
+                AND COALESCE(SUM(CASE WHEN pallet.id IS NULL THEN w.quantity - w.allocatedQuantity ELSE 0 END), 0) <= p.minimumStock
+            )
+            OR (
+                :stockStatus = 'LOW'
+                AND COALESCE(SUM(CASE WHEN pallet.id IS NULL THEN w.quantity - w.allocatedQuantity ELSE 0 END), 0) > p.minimumStock
+                AND COALESCE(SUM(CASE WHEN pallet.id IS NULL THEN w.quantity - w.allocatedQuantity ELSE 0 END), 0) <= p.reorderPoint
+            )
+            OR (
+                :stockStatus = 'OK'
+                AND COALESCE(SUM(CASE WHEN pallet.id IS NULL THEN w.quantity - w.allocatedQuantity ELSE 0 END), 0) > p.reorderPoint
+            )
         ORDER BY 
             p.id
     """)
     List<AdminProductListDto> getFilteredProducts(
             @Param("category") String category,
             @Param("productType") String productType,
-            @Param("productCode") String productCode
+            @Param("productCode") String productCode,
+            @Param("stockStatus") String stockStatus
     );
 
     boolean existsByProductCode(String productCode);

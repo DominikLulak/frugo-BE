@@ -28,14 +28,18 @@ public class AdminStockMovementController {
             @RequestParam(required = false) String etiNumber,
             @RequestParam(required = false) String fromLocation,
             @RequestParam(required = false) String toLocation,
-            @RequestParam(required = false) String employeeNumber
+            @RequestParam(required = false) String employeeNumber,
+            @RequestParam(required = false) String createdAt,
+            @RequestParam(required = false) Integer quantity
     ){
         return stockMovementQueryService.getFilteredStockMovements(
                 eventCode,
                 etiNumber,
                 fromLocation,
                 toLocation,
-                employeeNumber
+                employeeNumber,
+                createdAt,
+                quantity
         );
     }
 

@@ -21,8 +21,13 @@ public interface EtiSequenceRepository extends JpaRepository<EtiSequence, Intege
             esq.lastNumber
         )
         FROM EtiSequence esq
+        WHERE (:code IS NULL OR LOWER(esq.code) LIKE LOWER(CONCAT('%', :code, '%')))
+          AND (:description IS NULL OR LOWER(esq.description) LIKE LOWER(CONCAT('%', :description, '%')))
+          AND (:lastNumber IS NULL OR esq.lastNumber = :lastNumber)
     """)
-    List<AdminEtiSequenceDto> getAllSequences();
+    List<AdminEtiSequenceDto> getAllSequences(@Param("code") String code,
+                                              @Param("description") String description,
+                                              @Param("lastNumber") Integer lastNumber);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("""

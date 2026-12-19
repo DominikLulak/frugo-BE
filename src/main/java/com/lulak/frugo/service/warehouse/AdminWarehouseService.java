@@ -5,6 +5,7 @@ import com.lulak.frugo.model.warehouse.Sector;
 import com.lulak.frugo.model.warehouse.Warehouse;
 import com.lulak.frugo.repository.warehouse.SectorRepository;
 import com.lulak.frugo.repository.warehouse.WarehouseRepository;
+import com.lulak.frugo.util.FilterValues;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
@@ -23,8 +24,9 @@ public class AdminWarehouseService {
         this.sectorRepository = sectorRepository;
     }
 
-    public List<AdminWarehouseListDto> getAllWarehouses(){
-        return warehouseRepository.getAllWarehouses();
+    public List<AdminWarehouseListDto> getAllWarehouses(String code, String name, String description){
+        return warehouseRepository.getAllWarehouses(FilterValues.normalize(code),
+                FilterValues.normalize(name), FilterValues.normalize(description));
     }
 
     public AdminWarehouseDetailDto getWarehouseDetail(Integer id){

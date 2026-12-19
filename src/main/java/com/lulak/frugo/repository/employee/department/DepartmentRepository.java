@@ -20,9 +20,14 @@ public interface DepartmentRepository extends JpaRepository<Department, Integer>
             d.description
         )
         FROM Department d
+        WHERE (:code IS NULL OR LOWER(d.code) LIKE LOWER(CONCAT('%', :code, '%')))
+          AND (:name IS NULL OR LOWER(d.name) LIKE LOWER(CONCAT('%', :name, '%')))
+          AND (:description IS NULL OR LOWER(d.description) LIKE LOWER(CONCAT('%', :description, '%')))
         ORDER BY d.id
     """)
-    List<AdminDepartmentListDto> getAllDepartments();
+    List<AdminDepartmentListDto> getAllDepartments(@Param("code") String code,
+                                                   @Param("name") String name,
+                                                   @Param("description") String description);
 
     @Query("""
         SELECT new com.lulak.frugo.dto.employee.department.AdminJobPositionListDto(

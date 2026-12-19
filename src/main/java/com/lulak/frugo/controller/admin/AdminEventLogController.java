@@ -22,8 +22,13 @@ public class AdminEventLogController {
 
     @GetMapping
     @PreAuthorize("hasAuthority('EVENTS_READ')")
-    public List<AdminEventLogListDto> getEventLogs(){
-        return eventLogQueryService.getAllEventLogs();
+    public List<AdminEventLogListDto> getEventLogs(
+            @RequestParam(required = false) Long id,
+            @RequestParam(required = false) String eventCode,
+            @RequestParam(required = false) String employeeName,
+            @RequestParam(required = false) String description
+    ){
+        return eventLogQueryService.getAllEventLogs(id, eventCode, employeeName, description);
     }
 
     @GetMapping("/{id}")

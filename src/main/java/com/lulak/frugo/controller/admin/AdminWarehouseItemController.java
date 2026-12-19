@@ -1,7 +1,8 @@
 package com.lulak.frugo.controller.admin;
 
 import com.lulak.frugo.dto.product.AdminWarehouseItemDetailDto;
-import com.lulak.frugo.dto.product.AdminWarehouseItemListDto;
+import com.lulak.frugo.dto.product.StockItemSearchPageDto;
+import com.lulak.frugo.dto.product.StockItemSearchRequestDto;
 import com.lulak.frugo.dto.product.transactions.MoveStockItemDto;
 import com.lulak.frugo.dto.product.transactions.SplitStockItemDto;
 import com.lulak.frugo.model.product.WarehouseItem;
@@ -12,9 +13,9 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.server.ResponseStatusException;
 
 import javax.validation.Valid;
-import java.util.List;
 
 @RestController
 @RequestMapping("/api/admin/products/stock")
@@ -35,26 +36,14 @@ public class AdminWarehouseItemController {
         this.warehouseItemSplitService = warehouseItemSplitService;
     }
 
-    @GetMapping
+    @PostMapping("/search")
     @PreAuthorize("hasAuthority('STOCKS_READ')")
-    public List<AdminWarehouseItemListDto> getWarehouseItems(
-            @RequestParam(required = false) String productCode,
-            @RequestParam(required = false) String name,
-            @RequestParam(required = false) String category,
-            @RequestParam(required = false) String productType,
-            @RequestParam(required = false) String etiNumber,
-            @RequestParam(required = false) String warehouseCode,
-            @RequestParam(required = false) Boolean isTerminal
-    ){
-        return adminWarehouseItemService.getFilteredWarehouseItems(
-                productCode,
-                name,
-                category,
-                productType,
-                etiNumber,
-                warehouseCode,
-                isTerminal
-        );
+    public StockItemSearchPageDto searchWarehouseItems(@RequestBody StockItemSearchRequestDto request){
+        try {
+            return adminWarehouseItemService.searchWarehouseItems(request);
+        } catch (IllegalArgumentException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage());
+        }
     }
 
     @GetMapping("/{id}")

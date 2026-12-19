@@ -10,6 +10,7 @@ import com.lulak.frugo.model.event.EventLogStep;
 import com.lulak.frugo.repository.event.EventLogEntityRepository;
 import com.lulak.frugo.repository.event.EventLogRepository;
 import com.lulak.frugo.repository.event.EventLogStepRepository;
+import com.lulak.frugo.util.FilterValues;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.stereotype.Service;
 import tools.jackson.core.type.TypeReference;
@@ -38,7 +39,10 @@ public class EventLogQueryService {
         this.objectMapper = objectMapper;
     }
 
-    public List<AdminEventLogListDto> getAllEventLogs(){ return eventLogRepository.getAllEventLogs(); }
+    public List<AdminEventLogListDto> getAllEventLogs(Long id, String eventCode, String employeeName, String description){
+        return eventLogRepository.getAllEventLogs(id, FilterValues.normalize(eventCode),
+                FilterValues.normalize(employeeName), FilterValues.normalize(description));
+    }
 
     @Transactional(readOnly = true)
     public AdminEventLogDetailDto getEventLogDetail(Long id){

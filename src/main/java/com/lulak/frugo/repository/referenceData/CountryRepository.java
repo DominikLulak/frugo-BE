@@ -16,7 +16,10 @@ public interface CountryRepository extends JpaRepository<Country, Integer> {
             c.name
         )
         FROM Country c
+        WHERE (:code IS NULL OR LOWER(c.code) LIKE LOWER(CONCAT('%', :code, '%')))
+          AND (:name IS NULL OR LOWER(c.name) LIKE LOWER(CONCAT('%', :name, '%')))
         ORDER BY c.id
     """)
-    List<AdminCountryDto> getAllCountries();
+    List<AdminCountryDto> getAllCountries(@org.springframework.data.repository.query.Param("code") String code,
+                                          @org.springframework.data.repository.query.Param("name") String name);
 }
