@@ -170,6 +170,13 @@ public class WarehouseItemSplitService {
             WarehouseItem warehouseItem,
             Integer splitQuantity
     ){
+        if(warehouseItem.getLocation() != null
+                && warehouseItem.getLocation().isTerminal()){
+            throw new IllegalStateException(
+                    "Warehouse item on a terminal location cannot be split"
+            );
+        }
+
         if(splitQuantity == null || splitQuantity <= 0){
             throw new IllegalArgumentException(
                     "Split quantity must be greater than zero"
