@@ -24,4 +24,4 @@ fi
 git -C "$BACKEND_DIR" pull --ff-only
 git -C "$FRONTEND_DIR" pull --ff-only
 cd "$BACKEND_DIR"
-docker compose -f compose.server.yaml up -d --build
+sudo docker compose -f compose.server.yaml up -d --build
