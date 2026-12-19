@@ -19,9 +19,11 @@ public interface ModuleRepository extends JpaRepository<Module, Integer> {
             m.name
         )
         FROM Module m
+        WHERE (:code IS NULL OR LOWER(m.code) LIKE LOWER(CONCAT('%', :code, '%')))
+          AND (:name IS NULL OR LOWER(m.name) LIKE LOWER(CONCAT('%', :name, '%')))
         ORDER BY m.id
     """)
-    List<AdminModuleListDto> getAllModules();
+    List<AdminModuleListDto> getAllModules(@Param("code") String code, @Param("name") String name);
 
     @Query("""
         SELECT new com.lulak.frugo.dto.rbac.role.AdminRolePermissionListDto(

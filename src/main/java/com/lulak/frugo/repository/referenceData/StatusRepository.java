@@ -18,9 +18,14 @@ public interface StatusRepository extends JpaRepository<Status, Integer> {
             s.description
         )
         FROM Status s
+        WHERE (:code IS NULL OR LOWER(s.code) LIKE LOWER(CONCAT('%', :code, '%')))
+          AND (:name IS NULL OR LOWER(s.name) LIKE LOWER(CONCAT('%', :name, '%')))
+          AND (:description IS NULL OR LOWER(s.description) LIKE LOWER(CONCAT('%', :description, '%')))
         ORDER BY s.id
     """)
-    List<AdminStatusDto> getAllStatuses();
+    List<AdminStatusDto> getAllStatuses(@org.springframework.data.repository.query.Param("code") String code,
+                                        @org.springframework.data.repository.query.Param("name") String name,
+                                        @org.springframework.data.repository.query.Param("description") String description);
 
     Optional<Status> findByCode(String code);
 }

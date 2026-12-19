@@ -30,7 +30,11 @@ public class AdminPackagingController {
 
     @GetMapping
     @PreAuthorize("hasAuthority('REFERENCE_DATA_READ')")
-    public List<AdminPackagingDto> getPackaging(){ return adminPackagingService.getAllPackaging(); }
+    public List<AdminPackagingDto> getPackaging(
+            @RequestParam(required = false) String code,
+            @RequestParam(required = false) String name,
+            @RequestParam(required = false) String description
+    ){ return adminPackagingService.getAllPackaging(code, name, description); }
 
     @PostMapping
     @PreAuthorize("hasAuthority('REFERENCE_DATA_CREATE')")

@@ -5,6 +5,7 @@ import com.lulak.frugo.dto.rbac.module.AdminModuleListDto;
 import com.lulak.frugo.dto.rbac.role.AdminRolePermissionListDto;
 import com.lulak.frugo.model.auth.Module;
 import com.lulak.frugo.repository.rbac.ModuleRepository;
+import com.lulak.frugo.util.FilterValues;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
@@ -20,7 +21,9 @@ public class AdminModuleService {
         this.moduleRepository = moduleRepository;
     }
 
-    public List<AdminModuleListDto> getAllModules(){ return moduleRepository.getAllModules(); }
+    public List<AdminModuleListDto> getAllModules(String code, String name){
+        return moduleRepository.getAllModules(FilterValues.normalize(code), FilterValues.normalize(name));
+    }
 
     public AdminModuleDetailDto getModuleDetail(Integer id){
         Module module = moduleRepository.findById(id)

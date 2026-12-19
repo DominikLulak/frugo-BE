@@ -20,9 +20,11 @@ public interface RoleRepository extends JpaRepository<Role, Integer> {
             r.name
         )
         FROM Role r
+        WHERE (:code IS NULL OR LOWER(r.code) LIKE LOWER(CONCAT('%', :code, '%')))
+          AND (:name IS NULL OR LOWER(r.name) LIKE LOWER(CONCAT('%', :name, '%')))
         ORDER BY r.id
     """)
-    List<AdminRoleListDto> getAllRoles();
+    List<AdminRoleListDto> getAllRoles(@Param("code") String code, @Param("name") String name);
 
     @Query("""
         SELECT new com.lulak.frugo.dto.rbac.role.AdminRolePermissionListDto(

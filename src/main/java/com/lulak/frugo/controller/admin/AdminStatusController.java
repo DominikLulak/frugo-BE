@@ -21,5 +21,9 @@ public class AdminStatusController {
 
     @GetMapping
     @PreAuthorize("hasAuthority('REFERENCE_DATA_READ')")
-    public List<AdminStatusDto> getStatuses(){ return adminStatusService.getAllStatuses(); }
+    public List<AdminStatusDto> getStatuses(
+            @RequestParam(required = false) String code,
+            @RequestParam(required = false) String name,
+            @RequestParam(required = false) String description
+    ){ return adminStatusService.getAllStatuses(code, name, description); }
 }

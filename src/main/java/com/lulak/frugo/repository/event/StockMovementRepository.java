@@ -53,6 +53,11 @@ public interface StockMovementRepository extends JpaRepository<StockMovement, Lo
             OR LOWER(e.employeeNumber)
                 LIKE LOWER(CONCAT('%', :employeeNumber, '%')) 
         )
+        AND(
+            COALESCE(:createdAt, '') = ''
+            OR CAST(sm.createdAt AS string) LIKE CONCAT('%', :createdAt, '%')
+        )
+        AND(:quantity IS NULL OR sm.quantity = :quantity)
         ORDER BY sm.id DESC
     """)
     List<AdminStockMovementListDto> getFilteredStockMovements(
@@ -60,7 +65,9 @@ public interface StockMovementRepository extends JpaRepository<StockMovement, Lo
             @Param("etiNumber") String etiNumber,
             @Param("fromLocation") String fromLocation,
             @Param("toLocation") String toLocation,
-            @Param("employeeNumber") String employeeNumber
+            @Param("employeeNumber") String employeeNumber,
+            @Param("createdAt") String createdAt,
+            @Param("quantity") Integer quantity
     );
 
     @Query("""

@@ -17,9 +17,14 @@ public interface SectorTypeRepository extends JpaRepository<SectorType, Integer>
             st.description
         )
         FROM SectorType st
+        WHERE (:code IS NULL OR LOWER(st.code) LIKE LOWER(CONCAT('%', :code, '%')))
+          AND (:name IS NULL OR LOWER(st.name) LIKE LOWER(CONCAT('%', :name, '%')))
+          AND (:description IS NULL OR LOWER(st.description) LIKE LOWER(CONCAT('%', :description, '%')))
         ORDER BY st.id
     """)
-    List<AdminWarehouseSectorTypeDto> getAllSectorTypes();
+    List<AdminWarehouseSectorTypeDto> getAllSectorTypes(@org.springframework.data.repository.query.Param("code") String code,
+                                                        @org.springframework.data.repository.query.Param("name") String name,
+                                                        @org.springframework.data.repository.query.Param("description") String description);
 
     boolean existsByCode(String sectorTypeCode);
 

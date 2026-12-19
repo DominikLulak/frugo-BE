@@ -34,7 +34,11 @@ public class AdminDepartmentController {
 
     @GetMapping
     @PreAuthorize("hasAuthority('DEPARTMENTS_READ')")
-    public List<AdminDepartmentListDto> getDepartments(){ return adminDepartmentService.getAllDepartments(); }
+    public List<AdminDepartmentListDto> getDepartments(
+            @RequestParam(required = false) String code,
+            @RequestParam(required = false) String name,
+            @RequestParam(required = false) String description
+    ){ return adminDepartmentService.getAllDepartments(code, name, description); }
 
     @GetMapping("/{id}")
     @PreAuthorize("hasAuthority('DEPARTMENTS_READ')")

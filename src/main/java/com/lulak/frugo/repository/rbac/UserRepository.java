@@ -27,9 +27,18 @@ public interface UserRepository extends JpaRepository<Employee, Integer> {
         JOIN EmployeeLogin el ON e.id = el.employee.id
         WHERE el.username IS NOT NULL
             AND TRIM(el.username) <> ''
+            AND (:employeeNumber IS NULL OR LOWER(e.employeeNumber) LIKE LOWER(CONCAT('%', :employeeNumber, '%')))
+            AND (:loginName IS NULL OR LOWER(el.username) LIKE LOWER(CONCAT('%', :loginName, '%')))
+            AND (:fullName IS NULL OR LOWER(CONCAT(e.firstName, ' ', e.lastName)) LIKE LOWER(CONCAT('%', :fullName, '%')))
+            AND (:departmentName IS NULL OR LOWER(d.name) LIKE LOWER(CONCAT('%', :departmentName, '%')))
+            AND (:jobPositionName IS NULL OR LOWER(jp.name) LIKE LOWER(CONCAT('%', :jobPositionName, '%')))
         ORDER BY e.id
     """)
-    List<AdminUserListDto> getAllUsers();
+    List<AdminUserListDto> getAllUsers(@Param("employeeNumber") String employeeNumber,
+                                       @Param("loginName") String loginName,
+                                       @Param("fullName") String fullName,
+                                       @Param("departmentName") String departmentName,
+                                       @Param("jobPositionName") String jobPositionName);
 
     @Query("""
         SELECT new com.lulak.frugo.dto.rbac.user.AdminUserDetailDto(

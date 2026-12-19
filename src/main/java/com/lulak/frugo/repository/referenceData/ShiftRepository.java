@@ -16,7 +16,10 @@ public interface ShiftRepository extends JpaRepository<Shift, Integer> {
             s.description
         )
         FROM Shift s
+        WHERE (:code IS NULL OR LOWER(s.code) LIKE LOWER(CONCAT('%', :code, '%')))
+          AND (:description IS NULL OR LOWER(s.description) LIKE LOWER(CONCAT('%', :description, '%')))
         ORDER BY s.id
     """)
-    List<AdminShiftDto> getAllShifts();
+    List<AdminShiftDto> getAllShifts(@org.springframework.data.repository.query.Param("code") String code,
+                                     @org.springframework.data.repository.query.Param("description") String description);
 }

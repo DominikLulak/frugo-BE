@@ -35,8 +35,12 @@ public class AdminWarehouseController {
 
     @GetMapping
     @PreAuthorize("hasAuthority('WAREHOUSE_READ')")
-    public List<AdminWarehouseListDto> getWarehouses(){
-        return adminWarehouseService.getAllWarehouses();
+    public List<AdminWarehouseListDto> getWarehouses(
+            @RequestParam(required = false) String code,
+            @RequestParam(required = false) String name,
+            @RequestParam(required = false) String description
+    ){
+        return adminWarehouseService.getAllWarehouses(code, name, description);
     }
 
     @GetMapping("/{id}")

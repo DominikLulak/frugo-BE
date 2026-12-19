@@ -19,12 +19,14 @@ public class AdminProductService {
     public List<AdminProductListDto> getFilteredProducts(
             String category,
             String productType,
-            String productCode
+            String productCode,
+            String stockStatus
     ){
         return productRepository.getFilteredProducts(
                 category,
                 productType,
-                productCode
+                productCode,
+                stockStatus
         );
     }
 

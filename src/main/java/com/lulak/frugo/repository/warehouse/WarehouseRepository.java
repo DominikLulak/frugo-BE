@@ -21,9 +21,14 @@ public interface WarehouseRepository extends JpaRepository<Warehouse, Integer> {
             w.description
         )
         FROM Warehouse w
+        WHERE (:code IS NULL OR LOWER(w.code) LIKE LOWER(CONCAT('%', :code, '%')))
+          AND (:name IS NULL OR LOWER(w.name) LIKE LOWER(CONCAT('%', :name, '%')))
+          AND (:description IS NULL OR LOWER(w.description) LIKE LOWER(CONCAT('%', :description, '%')))
         ORDER BY w.id
     """)
-    List<AdminWarehouseListDto> getAllWarehouses();
+    List<AdminWarehouseListDto> getAllWarehouses(@Param("code") String code,
+                                                 @Param("name") String name,
+                                                 @Param("description") String description);
 
     @Query("""
         SELECT new com.lulak.frugo.dto.warehouse.AdminWarehouseSectorListDto(

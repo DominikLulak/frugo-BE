@@ -25,14 +25,18 @@ public class StockMovementQueryService {
             String etiNumber,
             String fromLocation,
             String toLocation,
-            String employeeNumber
+            String employeeNumber,
+            String createdAt,
+            Integer quantity
     ){
         return stockMovementRepository.getFilteredStockMovements(
                 eventCode,
                 etiNumber,
                 fromLocation,
                 toLocation,
-                employeeNumber
+                employeeNumber,
+                createdAt,
+                quantity
         );
     }
 

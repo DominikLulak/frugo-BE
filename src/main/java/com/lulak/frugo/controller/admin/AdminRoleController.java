@@ -35,7 +35,10 @@ public class AdminRoleController {
 
     @GetMapping
     @PreAuthorize("hasAuthority('ROLES_READ')")
-    public List<AdminRoleListDto> getAllRoles(){ return adminRoleService.getAllRoles(); }
+    public List<AdminRoleListDto> getAllRoles(
+            @RequestParam(required = false) String code,
+            @RequestParam(required = false) String name
+    ){ return adminRoleService.getAllRoles(code, name); }
 
     @GetMapping("/{id}")
     @PreAuthorize("hasAuthority('ROLES_READ')")

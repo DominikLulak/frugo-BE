@@ -29,7 +29,10 @@ public class AdminShiftController {
 
     @GetMapping
     @PreAuthorize("hasAuthority('REFERENCE_DATA_READ')")
-    public List<AdminShiftDto> getShifts(){ return adminShiftService.getAllShifts(); }
+    public List<AdminShiftDto> getShifts(
+            @RequestParam(required = false) String code,
+            @RequestParam(required = false) String description
+    ){ return adminShiftService.getAllShifts(code, description); }
 
     @PostMapping
     @PreAuthorize("hasAuthority('REFERENCE_DATA_CREATE')")
