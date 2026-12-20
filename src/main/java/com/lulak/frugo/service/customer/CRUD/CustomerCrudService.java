@@ -15,6 +15,7 @@ import com.lulak.frugo.service.event.EventLogTrackingService;
 import jakarta.transaction.Transactional;
 import org.springframework.stereotype.Service;
 
+import java.util.HashMap;
 import java.util.Map;
 
 @Service
@@ -58,12 +59,7 @@ public class CustomerCrudService {
                 actingEmployee,
                 null,
                 "Create customer",
-                Map.of(
-                        "name", dto.getName(),
-                        "companyId", dto.getCompanyId(),
-                        "city", dto.getCity(),
-                        "registered", dto.isRegistered()
-                )
+                customerEventData(dto)
         );
 
         try{
@@ -71,12 +67,7 @@ public class CustomerCrudService {
                     eventLogId,
                     "CREATE_CUSTOMER",
                     "Create customer record",
-                    Map.of(
-                            "name", dto.getName(),
-                            "companyId", dto.getCompanyId(),
-                            "city", dto.getCity(),
-                            "registered", dto.isRegistered()
-                    ),
+                    customerEventData(dto),
                     "CUSTOMER_CREATE_FAILED",
                     () -> {
                         Country country = countryRepository.findById(dto.getCountryId())
@@ -118,13 +109,7 @@ public class CustomerCrudService {
                 actingEmployee,
                 String.valueOf(customerId),
                 "UPDATE_CUSTOMER",
-                Map.of(
-                        "customerId", customerId,
-                        "name", dto.getName(),
-                        "companyId", dto.getCompanyId(),
-                        "city", dto.getCity(),
-                        "registered", dto.isRegistered()
-                )
+                customerUpdateEventData(customerId, dto)
         );
 
         try{
@@ -132,13 +117,7 @@ public class CustomerCrudService {
                     eventLogId,
                     "UPDATE_CUSTOMER",
                     "Update customer record",
-                    Map.of(
-                            "customerId", customerId,
-                            "name", dto.getName(),
-                            "companyId", dto.getCompanyId(),
-                            "city", dto.getCity(),
-                            "registered", dto.isRegistered()
-                    ),
+                    customerUpdateEventData(customerId, dto),
                     "CUSTOMER_UPDATE_FAILED",
                     () -> {
                         Country country = countryRepository.findById(dto.getCountryId())
@@ -167,6 +146,21 @@ public class CustomerCrudService {
             eventLogTrackingService.failEvent(eventLogId);
             throw e;
         }
+    }
+
+    private Map<String, Object> customerEventData(CustomerCreateDto dto) {
+        Map<String, Object> data = new HashMap<>();
+        data.put("name", dto.getName());
+        data.put("companyId", dto.getCompanyId());
+        data.put("city", dto.getCity());
+        data.put("registered", dto.isRegistered());
+        return data;
+    }
+
+    private Map<String, Object> customerUpdateEventData(Integer customerId, CustomerCreateDto dto) {
+        Map<String, Object> data = customerEventData(dto);
+        data.put("customerId", customerId);
+        return data;
     }
 
     //Do we really need this?
